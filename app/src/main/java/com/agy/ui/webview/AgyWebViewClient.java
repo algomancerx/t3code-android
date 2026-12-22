@@ -44,9 +44,35 @@ public final class AgyWebViewClient extends WebViewClient {
     public void onReceivedError(WebView v, WebResourceRequest req, WebResourceError err) {
         if (req != null && req.getUrl() != null) {
             Log.w(TAG, "Resource load error: "
-                    + SensitiveDataRedactor.safeUrl(req.getUrl().toString()) + " err="
-                    + (err != null ? err.getDescription() : "unknown"));
+                    + safeUrlWithPath(req.getUrl())
+                    + " main=" + req.isForMainFrame()
+                    + " code=" + (err != null ? err.getErrorCode() : -1)
+                    + " err=" + (err != null ? err.getDescription() : "unknown"));
         }
+    }
+
+    /** Logs scheme://host:port/path without query string, fragment, or userinfo. */
+    private static String safeUrlWithPath(Uri uri) {
+        if (uri == null) {
+            return "<url>";
+        }
+        String scheme = uri.getScheme();
+        String host = uri.getHost();
+        if (scheme == null || host == null || host.isEmpty()) {
+            return "<url>";
+        }
+        StringBuilder sb = new StringBuilder().append(scheme).append("://").append(host);
+        int port = uri.getPort();
+        if (port >= 0) {
+            sb.append(':').append(port);
+        }
+        String path = uri.getPath();
+        if (path != null && !path.isEmpty()) {
+            sb.append(path);
+        } else {
+            sb.append('/');
+        }
+        return sb.toString();
     }
 
     @Override

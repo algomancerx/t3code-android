@@ -6,19 +6,31 @@
  * 2. getifaddrs() / freeifaddrs(): Android's SELinux blocks netlink RTM_GETADDR
  *    (EACCES=13), causing Node's os.networkInterfaces() / uv_interface_addresses()
  *    to throw. Returns a minimal loopback-only `lo` (127.0.0.1) interface list.
+ * 3. /etc/resolv.conf & /etc/hosts redirection: Android has no /etc/resolv.conf.
+ *    Intercepts open/open64/openat/openat64/fopen/fopen64/access/faccessat/
+ *    stat/stat64/fstatat/fstatat64 to rewrite those paths to $HOME/etc/resolv.conf
+ *    and $HOME/etc/hosts.
  */
 
 #define AT_FDCWD (-100)
 #define O_RDONLY 0
 #define O_WRONLY 1
+#define O_RDWR 2
 #define O_CREAT 0100
 #define O_EXCL 0200
+#define O_TRUNC 01000
+#define O_APPEND 02000
+#define O_DIRECTORY 040000
+#define O_TMPFILE (020000000 | O_DIRECTORY)
+#define O_CLOEXEC 02000000
 
 #define SYS_linkat 37
+#define SYS_faccessat 48
 #define SYS_openat 56
 #define SYS_close 57
 #define SYS_read 63
 #define SYS_write 64
+#define SYS_newfstatat 79
 
 #define EPERM 1
 #define EACCES 13
@@ -29,6 +41,8 @@
 #define IFF_RUNNING 0x40
 
 extern int *__errno_location(void) __attribute__((weak));
+extern char **environ __attribute__((weak));
+extern void *fdopen(int fd, const char *mode) __attribute__((weak));
 
 static void set_errno(int err) {
     if (__errno_location) {
@@ -166,4 +180,230 @@ int getifaddrs(struct compat_ifaddrs **ifap) {
 
 void freeifaddrs(struct compat_ifaddrs *ifa) {
     (void)ifa;
+}
+
+static unsigned long compat_strlen(const char *s) {
+    unsigned long n = 0;
+    while (s && s[n] != '\0') {
+        n++;
+    }
+    return n;
+}
+
+static int compat_streq(const char *a, const char *b) {
+    if (!a || !b) {
+        return 0;
+    }
+    while (*a && *b) {
+        if (*a != *b) {
+            return 0;
+        }
+        a++;
+        b++;
+    }
+    return *a == *b;
+}
+
+static const char *compat_getenv_home(void) {
+    if (!environ) {
+        return (const char *)0;
+    }
+    for (int i = 0; environ[i] != (char *)0; i++) {
+        const char *e = environ[i];
+        if (e[0] == 'H' && e[1] == 'O' && e[2] == 'M' && e[3] == 'E' && e[4] == '=') {
+            return e + 5;
+        }
+    }
+    return (const char *)0;
+}
+
+static const char *rewrite_etc_path(const char *path, char *buf, unsigned long cap) {
+    if (!path || (!compat_streq(path, "/etc/resolv.conf") && !compat_streq(path, "/etc/hosts"))) {
+        return path;
+    }
+    const char *home = compat_getenv_home();
+    if (!home || home[0] == '\0') {
+        return path;
+    }
+    unsigned long hlen = compat_strlen(home);
+    unsigned long plen = compat_strlen(path);
+    while (hlen > 1 && home[hlen - 1] == '/') {
+        hlen--;
+    }
+    if (hlen + plen + 1 > cap) {
+        return path;
+    }
+    for (unsigned long i = 0; i < hlen; i++) {
+        buf[i] = home[i];
+    }
+    for (unsigned long i = 0; i < plen; i++) {
+        buf[hlen + i] = path[i];
+    }
+    buf[hlen + plen] = '\0';
+    return buf;
+}
+
+static int parse_fopen_flags(const char *mode) {
+    if (!mode || mode[0] == '\0') {
+        return -1;
+    }
+    int flags = 0;
+    int base = -1;
+    for (int i = 0; mode[i] != '\0'; i++) {
+        char c = mode[i];
+        if (i == 0) {
+            if (c == 'r') {
+                base = O_RDONLY;
+            } else if (c == 'w') {
+                base = O_WRONLY | O_CREAT | O_TRUNC;
+            } else if (c == 'a') {
+                base = O_WRONLY | O_CREAT | O_APPEND;
+            } else {
+                return -1;
+            }
+            flags = base;
+        } else if (c == '+') {
+            flags = (flags & ~(O_RDONLY | O_WRONLY | O_RDWR)) | O_RDWR;
+        } else if (c == 'e') {
+            flags |= O_CLOEXEC;
+        } else if (c == 'x') {
+            flags |= O_EXCL;
+        }
+        /* 'b' is a no-op on Linux; other flags are passed through to fdopen */
+    }
+    return flags;
+}
+
+int openat(int dirfd, const char *pathname, int flags, ...) {
+    int mode = 0;
+    if ((flags & O_CREAT) != 0 || (flags & O_TMPFILE) == O_TMPFILE) {
+        __builtin_va_list ap;
+        __builtin_va_start(ap, flags);
+        mode = __builtin_va_arg(ap, int);
+        __builtin_va_end(ap);
+    }
+    char rewritten[512];
+    const char *target = rewrite_etc_path(pathname, rewritten, sizeof(rewritten));
+    long ret = sc4(SYS_openat, (long)dirfd, (long)target, (long)flags, (long)mode);
+    if (ret < 0) {
+        set_errno((int)(-ret));
+        return -1;
+    }
+    return (int)ret;
+}
+
+int openat64(int dirfd, const char *pathname, int flags, ...) {
+    int mode = 0;
+    if ((flags & O_CREAT) != 0 || (flags & O_TMPFILE) == O_TMPFILE) {
+        __builtin_va_list ap;
+        __builtin_va_start(ap, flags);
+        mode = __builtin_va_arg(ap, int);
+        __builtin_va_end(ap);
+    }
+    char rewritten[512];
+    const char *target = rewrite_etc_path(pathname, rewritten, sizeof(rewritten));
+    long ret = sc4(SYS_openat, (long)dirfd, (long)target, (long)flags, (long)mode);
+    if (ret < 0) {
+        set_errno((int)(-ret));
+        return -1;
+    }
+    return (int)ret;
+}
+
+int open(const char *pathname, int flags, ...) {
+    int mode = 0;
+    if ((flags & O_CREAT) != 0 || (flags & O_TMPFILE) == O_TMPFILE) {
+        __builtin_va_list ap;
+        __builtin_va_start(ap, flags);
+        mode = __builtin_va_arg(ap, int);
+        __builtin_va_end(ap);
+    }
+    char rewritten[512];
+    const char *target = rewrite_etc_path(pathname, rewritten, sizeof(rewritten));
+    long ret = sc4(SYS_openat, (long)AT_FDCWD, (long)target, (long)flags, (long)mode);
+    if (ret < 0) {
+        set_errno((int)(-ret));
+        return -1;
+    }
+    return (int)ret;
+}
+
+int open64(const char *pathname, int flags, ...) {
+    int mode = 0;
+    if ((flags & O_CREAT) != 0 || (flags & O_TMPFILE) == O_TMPFILE) {
+        __builtin_va_list ap;
+        __builtin_va_start(ap, flags);
+        mode = __builtin_va_arg(ap, int);
+        __builtin_va_end(ap);
+    }
+    char rewritten[512];
+    const char *target = rewrite_etc_path(pathname, rewritten, sizeof(rewritten));
+    long ret = sc4(SYS_openat, (long)AT_FDCWD, (long)target, (long)flags, (long)mode);
+    if (ret < 0) {
+        set_errno((int)(-ret));
+        return -1;
+    }
+    return (int)ret;
+}
+
+void *fopen(const char *pathname, const char *mode) {
+    int flags = parse_fopen_flags(mode);
+    if (flags < 0 || !fdopen) {
+        set_errno(22 /* EINVAL */);
+        return (void *)0;
+    }
+    char rewritten[512];
+    const char *target = rewrite_etc_path(pathname, rewritten, sizeof(rewritten));
+    long fd = sc4(SYS_openat, (long)AT_FDCWD, (long)target, (long)flags, 0666);
+    if (fd < 0) {
+        set_errno((int)(-fd));
+        return (void *)0;
+    }
+    void *fp = fdopen((int)fd, mode);
+    if (!fp) {
+        sc1(SYS_close, fd);
+    }
+    return fp;
+}
+
+void *fopen64(const char *pathname, const char *mode) {
+    return fopen(pathname, mode);
+}
+
+int faccessat(int dirfd, const char *pathname, int mode, int flags) {
+    char rewritten[512];
+    const char *target = rewrite_etc_path(pathname, rewritten, sizeof(rewritten));
+    long ret = sc4(SYS_faccessat, (long)dirfd, (long)target, (long)mode, (long)flags);
+    if (ret < 0) {
+        set_errno((int)(-ret));
+        return -1;
+    }
+    return 0;
+}
+
+int access(const char *pathname, int mode) {
+    return faccessat(AT_FDCWD, pathname, mode, 0);
+}
+
+int fstatat(int dirfd, const char *pathname, void *statbuf, int flags) {
+    char rewritten[512];
+    const char *target = rewrite_etc_path(pathname, rewritten, sizeof(rewritten));
+    long ret = sc4(SYS_newfstatat, (long)dirfd, (long)target, (long)statbuf, (long)flags);
+    if (ret < 0) {
+        set_errno((int)(-ret));
+        return -1;
+    }
+    return 0;
+}
+
+int fstatat64(int dirfd, const char *pathname, void *statbuf, int flags) {
+    return fstatat(dirfd, pathname, statbuf, flags);
+}
+
+int stat(const char *pathname, void *statbuf) {
+    return fstatat(AT_FDCWD, pathname, statbuf, 0);
+}
+
+int stat64(const char *pathname, void *statbuf) {
+    return fstatat(AT_FDCWD, pathname, statbuf, 0);
 }

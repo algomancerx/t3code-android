@@ -14,7 +14,7 @@ public final class ThemePrefs {
 
     public static int load(Context appContext) {
         return appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .getInt(KEY_MODE, ThemeColors.MODE_SYSTEM);
+                .getInt(KEY_MODE, ThemeColors.MODE_DARK);
     }
 
     public static void save(Context appContext, int mode) {

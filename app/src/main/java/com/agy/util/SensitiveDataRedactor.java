@@ -9,12 +9,12 @@ import java.util.regex.Pattern;
 /** Redacts credentials and query strings before URLs enter logs or exported reports. */
 public final class SensitiveDataRedactor {
 
-    private static final Pattern URL = Pattern.compile("(?i)(?:https?|wss?)://[^\\s\\\"'<>]+");
+    private static final Pattern URL = Pattern.compile("(?i)(?:https?|wss?|t3code)://[^\\s\\\"'<>]+");
     private static final Pattern SECRET_FIELD = Pattern.compile(
             "(?i)([\\\"]?(?:access[_-]?token|refresh[_-]?token|id[_-]?token|"
                     + "csrf[_-]?token|auth[_-]?token|oauth[_-]?token|client[_-]?secret|"
                     + "device[_-]?code|code[_-]?verifier|session[_-]?state|password|passwd|"
-                    + "api[_-]?key|secret)[\\\"]?"
+                    + "api[_-]?key|secret|token)[\\\"]?"
                     + "\\s*[:=]\\s*[\\\"]?)([^\\\"'\\s,;&}]+)");
     private static final Pattern SENSITIVE_HEADER = Pattern.compile(
             "(?i)([\\\"]?(?:authorization|cookie)[\\\"]?\\s*[:=]\\s*)[^,}\\r\\n]+");
