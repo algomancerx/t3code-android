@@ -64,15 +64,29 @@
       }
     }
     if (!promptHeading) return;
-    // Walk up to the centering flex wrapper holding both the heading and the composer box
+    // Walk up ancestors and anchor any centering pattern (flex-col, flex-row, grid, or my-auto) to bottom
     var node = promptHeading.parentElement;
-    for (var depth = 0; node && depth < 6; depth++) {
+    for (var depth = 0; node && depth < 8; depth++) {
       var cs = window.getComputedStyle(node);
+      var cls = typeof node.className === 'string' ? node.className : '';
+      if (cls.indexOf('my-auto') !== -1 || (cs.marginTop === 'auto' && cs.marginBottom === 'auto')) {
+        node.style.setProperty('margin-top', 'auto', 'important');
+        node.style.setProperty('margin-bottom', '0px', 'important');
+      }
       if (cs.display === 'flex' && cs.flexDirection === 'column'
-          && (cs.justifyContent === 'center' || node.className.indexOf('justify-center') !== -1)) {
+          && (cs.justifyContent === 'center' || cls.indexOf('justify-center') !== -1)) {
         node.style.setProperty('justify-content', 'flex-end', 'important');
         node.style.setProperty('padding-bottom', 'calc(16px + env(safe-area-inset-bottom, 0px))', 'important');
-        break;
+      } else if (cs.display === 'flex' && cs.flexDirection === 'row'
+          && (cs.alignItems === 'center' || cls.indexOf('items-center') !== -1)
+          && node.getBoundingClientRect().height > window.innerHeight * 0.5) {
+        node.style.setProperty('align-items', 'flex-end', 'important');
+        node.style.setProperty('padding-bottom', 'calc(16px + env(safe-area-inset-bottom, 0px))', 'important');
+      } else if (cs.display === 'grid'
+          && (cs.alignItems === 'center' || cs.alignContent === 'center' || cls.indexOf('place-items-center') !== -1)) {
+        node.style.setProperty('align-items', 'end', 'important');
+        node.style.setProperty('align-content', 'end', 'important');
+        node.style.setProperty('padding-bottom', 'calc(16px + env(safe-area-inset-bottom, 0px))', 'important');
       }
       node = node.parentElement;
     }

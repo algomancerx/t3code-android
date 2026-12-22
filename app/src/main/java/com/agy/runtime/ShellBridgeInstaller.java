@@ -35,7 +35,7 @@ public final class ShellBridgeInstaller {
     /** Records which prefix the bulk bridges were generated for. Bump when the
      *  bridge script format changes so a warm launch regenerates them once. */
     private static final String BRIDGE_MARKER = ".agy-bridges";
-    private static final int BRIDGE_FORMAT = 6;
+    private static final int BRIDGE_FORMAT = 7;
 
     private ShellBridgeInstaller() {
     }
@@ -67,6 +67,7 @@ public final class ShellBridgeInstaller {
             String appId = context.getPackageName();
             writeNodeBridge(new File(bin, "node"), prefix, filesDir, appId);
             writeMcpAndPythonBridges(bin, prefix, filesDir, appId);
+            writeTarAndGzipBridges(bin, prefix, filesDir, appId);
         }
     }
 
@@ -183,6 +184,7 @@ public final class ShellBridgeInstaller {
         writeBridge(new File(bin, "sh"), prefix, "bash", appId);
         writeNodeBridge(new File(bin, "node"), prefix, filesDir, appId);
         writeMcpAndPythonBridges(bin, prefix, filesDir, appId);
+        writeTarAndGzipBridges(bin, prefix, filesDir, appId);
         if (prefixTools == null) {
             prefixTools = new File(prefix, "bin").listFiles();
             toolCount = countFiles(prefixTools);
@@ -200,6 +202,9 @@ public final class ShellBridgeInstaller {
                             || "agy-mcp-browser".equals(name)
                             || "python3".equals(name)
                             || "python".equals(name)
+                            || "tar".equals(name)
+                            || "gzip".equals(name)
+                            || "gunzip".equals(name)
                             || isOpenUrlShim(name)) {
                         continue;
                     }
@@ -218,6 +223,8 @@ public final class ShellBridgeInstaller {
                 && new File(bin, "agy-mcp-browser").isFile()
                 && new File(bin, "python3").isFile()
                 && new File(bin, "python").isFile()
+                && new File(bin, "tar").isFile()
+                && new File(bin, "gzip").isFile()
                 && new File(bin, "xdg-open").isFile();
     }
 
@@ -573,6 +580,61 @@ public final class ShellBridgeInstaller {
         }
         sb.append("echo \"agy bridge: $PREFIX/bin/").append(target).append(" not found\" >&2\n");
         sb.append("exit 127\n");
+        writeScript(bridge, sb.toString());
+    }
+
+    /**
+     * Installs clean Bionic bridges for {@code tar}, {@code gzip}, and {@code gunzip}
+     * without {@code libtermux-exec.so} preload. When GNU {@code tar -z} forks {@code gzip},
+     * placing {@code runtime/bin} first on {@code PATH} ensures {@code /system/bin/gzip}
+     * never inherits Termux {@code LD_LIBRARY_PATH} and crashes on Android's dynamic linker.
+     */
+    private static void writeTarAndGzipBridges(File bin, File prefix, File filesDir, String appId) {
+        writeGzipBridge(new File(bin, "gzip"), prefix, "gzip", appId);
+        writeGzipBridge(new File(bin, "gunzip"), prefix, "gunzip", appId);
+        writeTarBridge(new File(bin, "tar"), prefix, filesDir, appId);
+    }
+
+    private static void writeGzipBridge(File bridge, File prefix, String target, String appId) {
+        String p = ShellQuote.quote(prefix.getAbsolutePath());
+        String pkgName = ShellQuote.quote(appId != null ? appId : "com.agy");
+        StringBuilder sb = new StringBuilder();
+        sb.append("#!/system/bin/sh\n");
+        sb.append("# AGY clean bridge -> ").append(target).append(" (no LD_PRELOAD, safe system fallback)\n");
+        sb.append("PREFIX=").append(p).append('\n');
+        sb.append("AGY_APPLICATION_ID=").append(pkgName).append('\n');
+        sb.append("export PREFIX AGY_APPLICATION_ID\n");
+        sb.append("unset LD_PRELOAD\n");
+        sb.append("if [ -x \"$PREFIX/bin/").append(target).append("\" ] && LD_LIBRARY_PATH=\"$PREFIX/lib\" \"$PREFIX/bin/").append(target).append("\" --version >/dev/null 2>&1; then\n");
+        sb.append("  export LD_LIBRARY_PATH=\"$PREFIX/lib\"\n");
+        sb.append("  exec \"$PREFIX/bin/").append(target).append("\" \"$@\"\n");
+        sb.append("fi\n");
+        sb.append("unset LD_LIBRARY_PATH\n");
+        sb.append("exec /system/bin/").append(target).append(" \"$@\"\n");
+        writeScript(bridge, sb.toString());
+    }
+
+    private static void writeTarBridge(File bridge, File prefix, File filesDir, String appId) {
+        String p = ShellQuote.quote(prefix.getAbsolutePath());
+        String homeDir = ShellQuote.quote(filesDir.getAbsolutePath());
+        String pkgName = ShellQuote.quote(appId != null ? appId : "com.agy");
+        StringBuilder sb = new StringBuilder();
+        sb.append("#!/system/bin/sh\n");
+        sb.append("# AGY clean bridge -> GNU tar with clean gzip helper (FIX-26)\n");
+        sb.append("PREFIX=").append(p).append('\n');
+        sb.append("HOME_DIR=").append(homeDir).append('\n');
+        sb.append("AGY_APPLICATION_ID=").append(pkgName).append('\n');
+        sb.append("export PREFIX AGY_APPLICATION_ID\n");
+        sb.append("unset LD_PRELOAD\n");
+        sb.append("mkdir -p \"$HOME_DIR/logs\" 2>/dev/null || true\n");
+        sb.append("printf '[%s] tar %s\\n' \"$(date +%s 2>/dev/null || echo 0)\" \"$*\" >> \"$HOME_DIR/logs/tar-bridge.log\" 2>/dev/null || true\n");
+        sb.append("export PATH=\"$HOME_DIR/runtime/bin:$PREFIX/bin:/system/bin\"\n");
+        sb.append("if [ -x \"$PREFIX/bin/tar\" ] && LD_LIBRARY_PATH=\"$PREFIX/lib\" \"$PREFIX/bin/tar\" --version >/dev/null 2>&1; then\n");
+        sb.append("  export LD_LIBRARY_PATH=\"$PREFIX/lib\"\n");
+        sb.append("  exec \"$PREFIX/bin/tar\" \"$@\"\n");
+        sb.append("fi\n");
+        sb.append("unset LD_LIBRARY_PATH\n");
+        sb.append("exec /system/bin/tar \"$@\"\n");
         writeScript(bridge, sb.toString());
     }
 
