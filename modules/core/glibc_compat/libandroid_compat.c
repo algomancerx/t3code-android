@@ -30,6 +30,7 @@
 #define SYS_close 57
 #define SYS_read 63
 #define SYS_write 64
+#define SYS_pread64 67
 #define SYS_newfstatat 79
 #define SYS_execve 221
 
@@ -584,23 +585,13 @@ static int is_glibc_aarch64_elf(const char *path) {
     int matched = 0;
     unsigned char pht[64 * 64];
     unsigned long total_ph = (unsigned long)phnum * (unsigned long)phentsize;
-    if (phoff < 4096 && total_ph <= sizeof(pht)) {
-        /* Read up to phoff + total_ph by skipping phoff bytes into a small stack buffer */
-        unsigned char skip[256];
-        unsigned long rem = phoff;
-        int ok = 1;
-        while (rem > 0) {
-            unsigned long chunk = rem > sizeof(skip) ? sizeof(skip) : rem;
-            long r = sc3(SYS_read, fd, (long)skip, (long)chunk);
-            if (r <= 0) {
-                ok = 0;
-                break;
-            }
-            rem -= (unsigned long)r;
-        }
+    if (total_ph <= sizeof(pht)) {
+        /* Use pread64 so large binaries with PT_INTERP at the end of the file
+         * (e.g., 352 MB Antigravity CLI at offset 0x15035388) are read in 1 syscall. */
         unsigned long got = 0;
-        while (ok && got < total_ph) {
-            long r = sc3(SYS_read, fd, (long)(pht + got), (long)(total_ph - got));
+        int ok = 1;
+        while (got < total_ph) {
+            long r = sc4(SYS_pread64, fd, (long)(pht + got), (long)(total_ph - got), (long)(phoff + got));
             if (r <= 0) {
                 ok = 0;
                 break;
@@ -613,27 +604,12 @@ static int is_glibc_aarch64_elf(const char *path) {
                 if (read_u32_le(ph) == 3 /* PT_INTERP */) {
                     unsigned long ioff = read_u64_le(ph + 8);
                     unsigned long isz = read_u64_le(ph + 32);
-                    if (isz > 0 && isz < 256 && ioff < 16384) {
-                        sc1(SYS_close, fd);
-                        fd = sc4(SYS_openat, (long)AT_FDCWD, (long)path, O_RDONLY | O_CLOEXEC, 0);
-                        if (fd < 0) {
-                            return 0;
-                        }
-                        unsigned long skip_rem = ioff;
-                        int iok = 1;
-                        while (skip_rem > 0) {
-                            unsigned long ch = skip_rem > sizeof(skip) ? sizeof(skip) : skip_rem;
-                            long r = sc3(SYS_read, fd, (long)skip, (long)ch);
-                            if (r <= 0) {
-                                iok = 0;
-                                break;
-                            }
-                            skip_rem -= (unsigned long)r;
-                        }
+                    if (isz > 0 && isz < 256) {
                         char interp[256];
                         unsigned long igot = 0;
-                        while (iok && igot < isz) {
-                            long r = sc3(SYS_read, fd, (long)(interp + igot), (long)(isz - igot));
+                        int iok = 1;
+                        while (igot < isz) {
+                            long r = sc4(SYS_pread64, fd, (long)(interp + igot), (long)(isz - igot), (long)(ioff + igot));
                             if (r <= 0) {
                                 iok = 0;
                                 break;
@@ -755,19 +731,25 @@ static int build_glibc_loader_argv(const char *target, char *const argv[], char 
                                    char *libpath_buf, unsigned long libpath_cap,
                                    char *preload_buf, unsigned long preload_cap,
                                    char *out_argv[], int max_argv) {
-    const char *home = compat_getenv_from(envp, "HOME");
-    if (!home || home[0] == '\0') {
-        home = compat_getenv_home();
-    }
-    if (!home || home[0] == '\0') {
-        return 0;
-    }
-    if (!compat_join_path(loader_buf, loader_cap, home, "/runtime/t3/ld-linux-aarch64.so.1")
-            || sc4(SYS_faccessat, (long)AT_FDCWD, (long)loader_buf, X_OK, 0) != 0) {
-        if (!compat_join_path(loader_buf, loader_cap, home, "/runtime/lib/ld-linux-aarch64.so.1")
-                || sc4(SYS_faccessat, (long)AT_FDCWD, (long)loader_buf, X_OK, 0) != 0) {
-            return 0;
+    const char *candidates[2];
+    candidates[0] = compat_getenv_from(envp, "HOME");
+    candidates[1] = compat_getenv_home();
+    const char *home = (const char *)0;
+    for (int c = 0; c < 2; c++) {
+        const char *cand = candidates[c];
+        if (!cand || cand[0] == '\0') {
+            continue;
         }
+        if ((compat_join_path(loader_buf, loader_cap, cand, "/runtime/t3/ld-linux-aarch64.so.1")
+                && sc4(SYS_faccessat, (long)AT_FDCWD, (long)loader_buf, X_OK, 0) == 0)
+            || (compat_join_path(loader_buf, loader_cap, cand, "/runtime/lib/ld-linux-aarch64.so.1")
+                && sc4(SYS_faccessat, (long)AT_FDCWD, (long)loader_buf, X_OK, 0) == 0)) {
+            home = cand;
+            break;
+        }
+    }
+    if (!home) {
+        return 0;
     }
     char rlib[512], tlib[512];
     if (!compat_join_path(rlib, sizeof(rlib), home, "/runtime/lib")

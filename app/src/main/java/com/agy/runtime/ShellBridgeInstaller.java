@@ -35,7 +35,7 @@ public final class ShellBridgeInstaller {
     /** Records which prefix the bulk bridges were generated for. Bump when the
      *  bridge script format changes so a warm launch regenerates them once. */
     private static final String BRIDGE_MARKER = ".agy-bridges";
-    private static final int BRIDGE_FORMAT = 7;
+    private static final int BRIDGE_FORMAT = 8;
 
     private ShellBridgeInstaller() {
     }
@@ -629,12 +629,12 @@ public final class ShellBridgeInstaller {
         sb.append("mkdir -p \"$HOME_DIR/logs\" 2>/dev/null || true\n");
         sb.append("printf '[%s] tar %s\\n' \"$(date +%s 2>/dev/null || echo 0)\" \"$*\" >> \"$HOME_DIR/logs/tar-bridge.log\" 2>/dev/null || true\n");
         sb.append("export PATH=\"$HOME_DIR/runtime/bin:$PREFIX/bin:/system/bin\"\n");
-        sb.append("if [ -x \"$PREFIX/bin/tar\" ] && LD_LIBRARY_PATH=\"$PREFIX/lib\" \"$PREFIX/bin/tar\" --version >/dev/null 2>&1; then\n");
-        sb.append("  export LD_LIBRARY_PATH=\"$PREFIX/lib\"\n");
-        sb.append("  exec \"$PREFIX/bin/tar\" \"$@\"\n");
+        sb.append("if [ -x /system/bin/tar ]; then\n");
+        sb.append("  unset LD_LIBRARY_PATH\n");
+        sb.append("  exec /system/bin/tar \"$@\"\n");
         sb.append("fi\n");
-        sb.append("unset LD_LIBRARY_PATH\n");
-        sb.append("exec /system/bin/tar \"$@\"\n");
+        sb.append("export LD_LIBRARY_PATH=\"$PREFIX/lib\"\n");
+        sb.append("exec \"$PREFIX/bin/tar\" \"$@\"\n");
         writeScript(bridge, sb.toString());
     }
 
