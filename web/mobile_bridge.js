@@ -33,27 +33,66 @@
     syncViewport();
   }
 
-  // 2. Stale-cookie recovery: if T3 shows the pairing prompt, auto-redirect once to #token=
+  // 2. Stale-cookie recovery: hide pairing screen and auto-redirect once to #token=
   function checkPairingPrompt() {
-    if (!bridge || typeof bridge.getPairingUrl !== 'function') return;
-    if (sessionStorage.getItem('t3_auto_paired') === '1') return;
     var text = document.body ? document.body.innerText : '';
     if (text && text.indexOf('Pair with this environment') !== -1) {
-      var pairingUrl = bridge.getPairingUrl(token);
-      if (pairingUrl && pairingUrl.indexOf('#token=') !== -1) {
-        sessionStorage.setItem('t3_auto_paired', '1');
-        window.location.replace(pairingUrl);
+      if (document.body) document.body.style.opacity = '0';
+      if (bridge && typeof bridge.getPairingUrl === 'function'
+          && sessionStorage.getItem('t3_auto_paired') !== '1') {
+        var pairingUrl = bridge.getPairingUrl(token);
+        if (pairingUrl && pairingUrl.indexOf('#token=') !== -1) {
+          sessionStorage.setItem('t3_auto_paired', '1');
+          window.location.replace(pairingUrl);
+        }
       }
+    } else if (document.body && document.body.style.opacity === '0') {
+      document.body.style.opacity = '1';
+    }
+  }
+
+  // 2b. Mobile UX (UI-03): Pin the empty-thread chat input box to the bottom of the screen
+  function pinEmptyComposerToBottom() {
+    if (window.innerWidth > 767) return;
+    var headings = document.querySelectorAll('h1, h2, h3, div, p');
+    var promptHeading = null;
+    for (var i = 0; i < headings.length; i++) {
+      var el = headings[i];
+      if (el.childElementCount === 0 && el.textContent && el.textContent.trim() === 'What should we work on?') {
+        promptHeading = el;
+        break;
+      }
+    }
+    if (!promptHeading) return;
+    // Walk up to the centering flex wrapper holding both the heading and the composer box
+    var node = promptHeading.parentElement;
+    for (var depth = 0; node && depth < 6; depth++) {
+      var cs = window.getComputedStyle(node);
+      if (cs.display === 'flex' && cs.flexDirection === 'column'
+          && (cs.justifyContent === 'center' || node.className.indexOf('justify-center') !== -1)) {
+        node.style.setProperty('justify-content', 'flex-end', 'important');
+        node.style.setProperty('padding-bottom', 'calc(16px + env(safe-area-inset-bottom, 0px))', 'important');
+        break;
+      }
+      node = node.parentElement;
     }
   }
 
   // 3. Signal UI ready to dismiss native splash once React mounts
   function signalReady() {
     checkPairingPrompt();
+    pinEmptyComposerToBottom();
     if (bridge && typeof bridge.onUiReady === 'function') {
       try { bridge.onUiReady(token); } catch (_) {}
     }
   }
+
+  // Keep bottom-pinned composer & pairing-flash guard active across SPA route changes
+  var uiObs = new MutationObserver(function () {
+    checkPairingPrompt();
+    pinEmptyComposerToBottom();
+  });
+  uiObs.observe(document.documentElement, { childList: true, subtree: true });
 
   var root = document.getElementById('root');
   if (root && root.childElementCount > 0) {

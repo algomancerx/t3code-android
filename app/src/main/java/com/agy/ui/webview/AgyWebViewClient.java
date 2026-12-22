@@ -247,7 +247,8 @@ public final class AgyWebViewClient extends WebViewClient {
     }
 
     private static void revealIfPaired(WebView v, String url) {
-        if (v != null && v.getAlpha() < 1f && url != null && !url.contains("/pair")) {
+        if (v != null && v.getAlpha() < 1f && url != null
+                && !url.contains("/pair") && !url.contains("#token=")) {
             v.animate().alpha(1f).setDuration(120L).start();
         }
     }
