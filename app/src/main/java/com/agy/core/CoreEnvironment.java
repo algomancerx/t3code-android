@@ -89,6 +89,13 @@ public final class CoreEnvironment {
         env.put("T3CODE_HOST", "127.0.0.1");
         env.put("T3CODE_NO_BROWSER", "1");
         env.put("T3CODE_HOME", new File(files, "t3-home").getAbsolutePath());
+        // Prefer IPv4 in Node's undici/fetch to avoid mobile IPv6 download stalls (e.g., 122 MB Antigravity archive).
+        String nodeOpts = env.get("NODE_OPTIONS");
+        if (nodeOpts == null || nodeOpts.isEmpty()) {
+            env.put("NODE_OPTIONS", "--dns-result-order=ipv4first");
+        } else if (!nodeOpts.contains("--dns-result-order=")) {
+            env.put("NODE_OPTIONS", nodeOpts + " --dns-result-order=ipv4first");
+        }
         // Configure browser and desktop environment so core OAuth/open tools find the browser
         File xdgOpen = new File(bin, "xdg-open");
         env.put("BROWSER", xdgOpen.getAbsolutePath());

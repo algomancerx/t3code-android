@@ -57,19 +57,19 @@ public final class SplashController {
         SplashRetryBridge.bind(view, context, listener);
     }
 
-    /** First render of the loading splash (before any show* call). */
+    /** Skip the startup loading splash; keep the overlay hidden unless a fatal error occurs. */
     public void loadInitial() {
         mode = MODE_LOADING;
-        SplashLoadingHtml.load(view, foreground(), background());
+        dismissed = true;
+        view.setAlpha(0f);
+        view.setVisibility(View.GONE);
     }
 
-    /** Show the animated loading splash again (startup or post-restart ready). */
+    /** Keep loading state non-blocking so the app boots straight into the WebView. */
     public void showLoading() {
-        setVisible();
-        if (mode != MODE_LOADING) {
-            mode = MODE_LOADING;
-            SplashLoadingHtml.load(view, foreground(), background());
-        }
+        mode = MODE_LOADING;
+        dismissed = true;
+        view.setVisibility(View.GONE);
     }
 
     /** Non-fatal status (auto-restart running): overlay without a Retry button. */
@@ -145,9 +145,9 @@ public final class SplashController {
         }
     }
 
-    /** API31+: cross-fade the system splash into this overlay. */
+    /** Startup splash overlay is disabled; let the OS window transition straight to the WebView. */
     public void installExitAnimation(Activity activity) {
-        SplashExitInstaller.install(activity, view);
+        // No-op: loading splash overlay removed (UI-01).
     }
 
     private String foreground() {
