@@ -14,7 +14,7 @@ public final class SplashOverlayHtml {
         if (splashView == null) {
             return;
         }
-        splashView.loadDataWithBaseURL("https://app.antigravity.local/",
+        splashView.loadDataWithBaseURL("http://app.t3code.local/",
                 getOverlayHtml(title, message, foregroundColor, backgroundColor, retryable),
                 "text/html", "utf-8", null);
     }
@@ -22,7 +22,7 @@ public final class SplashOverlayHtml {
     public static String getOverlayHtml(String title, String message,
                                         String foregroundColor, String backgroundColor,
                                         boolean retryable) {
-        String safeTitle = escape(title == null ? "Antigravity" : title);
+        String safeTitle = escape(title == null ? "T3 Code" : title);
         String safe = escape(message == null ? "unknown error" : message);
         String button = retryable
                 ? "  <div class=\"btn-group\">\n"

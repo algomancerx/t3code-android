@@ -75,6 +75,7 @@ public final class CoreEnvironment {
         // Lock T3 Code server strictly to loopback and suppress desktop browser launch.
         env.put("T3CODE_HOST", "127.0.0.1");
         env.put("T3CODE_NO_BROWSER", "1");
+        env.put("T3CODE_HOME", new File(files, "t3-home").getAbsolutePath());
         // Configure browser and desktop environment so core OAuth/open tools find the browser
         File xdgOpen = new File(bin, "xdg-open");
         env.put("BROWSER", xdgOpen.getAbsolutePath());

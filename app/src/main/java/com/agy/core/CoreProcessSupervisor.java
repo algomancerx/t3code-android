@@ -34,6 +34,8 @@ public final class CoreProcessSupervisor {
 
     private static final String TAG = "CoreProcessSupervisor";
     public static final String CORE_STATE_REL_PATH = "logs/core.state.json";
+    private static final java.util.regex.Pattern PAIRING_URL_PATTERN =
+            java.util.regex.Pattern.compile("http://127\\.0\\.0\\.1:\\d+(?:/pair)?#token=[A-Za-z0-9._~-]+");
 
     private final Context appContext;
     private final RuntimeManager runtime;
@@ -109,6 +111,7 @@ public final class CoreProcessSupervisor {
             try {
                 CoreRuntimeState.lastError = null;
                 CoreRuntimeState.restarting = false;
+                CoreRuntimeState.pairingUrl = null;
                 Process proc = CoreLauncher.launch(runtime, appContext.getFilesDir());
                 process = proc;
 
@@ -204,6 +207,11 @@ public final class CoreProcessSupervisor {
                 return false;
             }
             if (CoreReadyProbe.probeOnce(appContext, port)) {
+                // Give stdout streamer a brief moment to capture the #token= pairing URL
+                // emitted by `t3 serve --mode web` right as the listener binds.
+                for (int i = 0; i < 15 && CoreRuntimeState.pairingUrl == null && !stopping; i++) {
+                    ProcessUtils.sleep(50);
+                }
                 long readyAt = System.currentTimeMillis();
                 CoreRuntimeState.serverUrl = CoreUrl.startUrl(port, csrf);
                 CoreRuntimeState.lastError = null;
@@ -234,6 +242,11 @@ public final class CoreProcessSupervisor {
                 new InputStreamReader(proc.getInputStream()))) {
             String line;
             while ((line = reader.readLine()) != null) {
+                java.util.regex.Matcher pairingMatcher = PAIRING_URL_PATTERN.matcher(line);
+                if (pairingMatcher.find()) {
+                    CoreRuntimeState.pairingUrl = pairingMatcher.group();
+                    Log.i(TAG, "Captured T3 startup pairing URL");
+                }
                 String safeLine = SensitiveDataRedactor.redactLine(line);
                 Log.d(TAG, safeLine);
                 if (logBuffer != null) {
@@ -267,7 +280,7 @@ public final class CoreProcessSupervisor {
             state.put("ready", true);
             state.put("https_port", httpsPort);
             state.put("csrf_token", csrfToken != null ? csrfToken : "");
-            state.put("base_url", "https://127.0.0.1:" + httpsPort);
+            state.put("base_url", "http://127.0.0.1:" + httpsPort);
             state.put("gateway_port", gatewayPort);
             state.put("pid", pid);
             state.put("ready_at", readyAtMs);

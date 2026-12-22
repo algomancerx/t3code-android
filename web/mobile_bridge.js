@@ -6,13 +6,55 @@
   if (bridge && !window.AndroidBridge) {
     window.AndroidBridge = bridge;
   }
+  var token = window.__AG_NATIVE_BRIDGE_TOKEN__ || '';
 
-  // 1. Signal UI ready to dismiss native splash once React mounts
-  function signalReady() {
-    if (bridge && typeof bridge.onUiReady === 'function') {
-      try { bridge.onUiReady(); } catch (_) {}
+  // 1. Mobile CSS polish (IME inset var, narrow-viewport ergonomics, touch targets)
+  if (!document.getElementById('t3-mobile-polish')) {
+    var style = document.createElement('style');
+    style.id = 't3-mobile-polish';
+    style.textContent = [
+      ':root { --android-ime-height: 0px; }',
+      'html, body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }',
+      '@media (max-width: 767px) {',
+      '  button, [role="button"], a { min-height: 36px; }',
+      '  input, textarea, [contenteditable="true"] { font-size: 16px !important; }',
+      '}'
+    ].join('\n');
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  // Sync visualViewport resize (soft keyboard) to --android-ime-height
+  if (window.visualViewport) {
+    var syncViewport = function () {
+      var ime = Math.max(0, window.innerHeight - window.visualViewport.height);
+      document.documentElement.style.setProperty('--android-ime-height', ime + 'px');
+    };
+    window.visualViewport.addEventListener('resize', syncViewport);
+    syncViewport();
+  }
+
+  // 2. Stale-cookie recovery: if T3 shows the pairing prompt, auto-redirect once to #token=
+  function checkPairingPrompt() {
+    if (!bridge || typeof bridge.getPairingUrl !== 'function') return;
+    if (sessionStorage.getItem('t3_auto_paired') === '1') return;
+    var text = document.body ? document.body.innerText : '';
+    if (text && text.indexOf('Pair with this environment') !== -1) {
+      var pairingUrl = bridge.getPairingUrl(token);
+      if (pairingUrl && pairingUrl.indexOf('#token=') !== -1) {
+        sessionStorage.setItem('t3_auto_paired', '1');
+        window.location.replace(pairingUrl);
+      }
     }
   }
+
+  // 3. Signal UI ready to dismiss native splash once React mounts
+  function signalReady() {
+    checkPairingPrompt();
+    if (bridge && typeof bridge.onUiReady === 'function') {
+      try { bridge.onUiReady(token); } catch (_) {}
+    }
+  }
+
   var root = document.getElementById('root');
   if (root && root.childElementCount > 0) {
     requestAnimationFrame(signalReady);
@@ -28,7 +70,7 @@
     setTimeout(signalReady, 2500);
   }
 
-  // 2. Extra-Keys bar gating for Ghostty / terminal focus
+  // 4. Extra-Keys bar gating for Ghostty / terminal focus
   function isTerminalEl(el) {
     if (!el || !el.closest) return false;
     return Boolean(
@@ -54,7 +96,7 @@
     updateTerminalActive(isTerminalEl(e.target));
   }, true);
 
-  // 3. Gboard / native clipboard image paste into TipTap (.ProseMirror)
+  // 5. Gboard / native clipboard image paste into TipTap (.ProseMirror)
   window.__t3PasteBlob = function (base64, mimeType, fileName) {
     try {
       var bin = atob(base64);

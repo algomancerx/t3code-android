@@ -3,6 +3,7 @@ package com.agy.bridge;
 import android.content.Context;
 import android.webkit.JavascriptInterface;
 
+import com.agy.core.CoreRuntimeState;
 import com.agy.core.VoiceForegroundService;
 import com.agy.runtime.RuntimeManager;
 import com.agy.shell.ShizukuBridge;
@@ -82,6 +83,15 @@ public final class AndroidBridge {
         if (matchesNativeBridgeToken(token)) {
             ui.onUiError(errorMessage);
         }
+    }
+
+    @JavascriptInterface
+    public String getPairingUrl(String token) {
+        if (!matchesNativeBridgeToken(token)) {
+            return "";
+        }
+        String url = CoreRuntimeState.pairingUrl;
+        return url != null ? url : "";
     }
 
     @JavascriptInterface

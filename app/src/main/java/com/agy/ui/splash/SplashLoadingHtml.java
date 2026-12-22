@@ -3,10 +3,7 @@ package com.agy.ui.splash;
 import android.webkit.WebView;
 
 /**
- * The authentic Antigravity loading dots (three 3px dots, 2px gap, vertical
- * bounce, 1.6s ease-in-out, delays 0/120/240ms). Colors are pre-resolved for
- * the current mode; no prefers-color-scheme media query (WebView would resolve
- * that from the system scheme and override an in-app choice).
+ * Clean T3 Code boot screen shown while the local t3 server starts and pairs.
  */
 public final class SplashLoadingHtml {
 
@@ -30,33 +27,50 @@ public final class SplashLoadingHtml {
                 + "    width: 100%;\n"
                 + "    background: var(--bg);\n"
                 + "    color: var(--fg);\n"
+                + "    font-family: system-ui, -apple-system, sans-serif;\n"
                 + "    display: flex;\n"
+                + "    flex-direction: column;\n"
                 + "    align-items: center;\n"
                 + "    justify-content: center;\n"
+                + "    gap: 12px;\n"
                 + "    overflow: hidden;\n"
                 + "    -webkit-user-select: none;\n"
                 + "  }\n"
-                + "  @keyframes dot-bounce {\n"
-                + "    0%, 100% { transform: translateY(0); }\n"
-                + "    15% { transform: translateY(-2px); }\n"
-                + "    30% { transform: translateY(0); }\n"
+                + "  .brand {\n"
+                + "    font-size: 22px;\n"
+                + "    font-weight: 700;\n"
+                + "    letter-spacing: -0.02em;\n"
                 + "  }\n"
-                + "  .animate-dot-bounce {\n"
-                + "    display: inline-block;\n"
-                + "    width: 3px;\n"
-                + "    height: 3px;\n"
-                + "    border-radius: 50%;\n"
-                + "    background-color: currentColor;\n"
-                + "    animation: dot-bounce 1.6s ease-in-out infinite;\n"
+                + "  .status {\n"
+                + "    font-size: 13px;\n"
+                + "    opacity: 0.6;\n"
+                + "  }\n"
+                + "  .bar {\n"
+                + "    width: 120px;\n"
+                + "    height: 2px;\n"
+                + "    border-radius: 2px;\n"
+                + "    background: rgba(128,128,128,0.22);\n"
+                + "    overflow: hidden;\n"
+                + "  }\n"
+                + "  .bar::after {\n"
+                + "    content: '';\n"
+                + "    display: block;\n"
+                + "    width: 45%;\n"
+                + "    height: 100%;\n"
+                + "    background: var(--fg);\n"
+                + "    opacity: 0.75;\n"
+                + "    animation: slide 1.1s ease-in-out infinite;\n"
+                + "  }\n"
+                + "  @keyframes slide {\n"
+                + "    0% { transform: translateX(-100%); }\n"
+                + "    100% { transform: translateX(260%); }\n"
                 + "  }\n"
                 + "</style>\n"
                 + "</head>\n"
                 + "<body>\n"
-                + "  <span style=\"display:inline-flex;align-items:center;gap:2px;height:16px;padding:0 4px;opacity:0.5;\" aria-label=\"Loading\">\n"
-                + "    <span class=\"animate-dot-bounce\" style=\"animation-delay:0ms;\"></span>\n"
-                + "    <span class=\"animate-dot-bounce\" style=\"animation-delay:120ms;\"></span>\n"
-                + "    <span class=\"animate-dot-bounce\" style=\"animation-delay:240ms;\"></span>\n"
-                + "  </span>\n"
+                + "  <div class=\"brand\">T3 Code</div>\n"
+                + "  <div class=\"bar\"></div>\n"
+                + "  <div class=\"status\">Starting T3 server...</div>\n"
                 + "</body>\n"
                 + "</html>\n";
     }

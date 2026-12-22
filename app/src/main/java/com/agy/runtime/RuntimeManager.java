@@ -148,15 +148,27 @@ public final class RuntimeManager {
             cmd.add(preload.toString());
         }
 
+        File t3Home = new File(appContext.getFilesDir(), "t3-home");
+        if (!t3Home.isDirectory()) {
+            t3Home.mkdirs();
+        }
+        File workspaceDir = new File(appContext.getFilesDir(), "workspaces");
+        if (!workspaceDir.isDirectory()) {
+            workspaceDir.mkdirs();
+        }
+
         cmd.add(core.getAbsolutePath());
         cmd.add("serve");
+        cmd.add("--mode");
+        cmd.add("web");
         cmd.add("--host");
         cmd.add("127.0.0.1");
         cmd.add("--port");
         cmd.add(String.valueOf(getHttpsPort()));
+        cmd.add("--base-dir");
+        cmd.add(t3Home.getAbsolutePath());
         cmd.add("--no-browser");
-        cmd.add("--mode");
-        cmd.add("desktop");
+        cmd.add(workspaceDir.getAbsolutePath());
 
         return cmd.toArray(new String[0]);
     }

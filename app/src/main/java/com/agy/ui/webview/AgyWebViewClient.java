@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.util.Log;
+import android.webkit.CookieManager;
 import android.webkit.SslErrorHandler;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -196,9 +197,12 @@ public final class AgyWebViewClient extends WebViewClient {
     public void onPageFinished(WebView v, String url) {
         try {
             if (url != null && TrustedCoreOrigin.matches(Uri.parse(url), bridge.getEnginePort())) {
+                CookieManager.getInstance().flush();
                 String bridgeJs = AssetReader.readString(context, "web/mobile_bridge.js");
                 if (bridgeJs != null && !bridgeJs.isEmpty()) {
-                    v.evaluateJavascript(bridgeJs, null);
+                    String tokenPrefix = "window.__AG_NATIVE_BRIDGE_TOKEN__="
+                            + org.json.JSONObject.quote(bridge.getBlobBridgeToken()) + ";\n";
+                    v.evaluateJavascript(tokenPrefix + bridgeJs, null);
                 }
             }
         } catch (Exception e) {

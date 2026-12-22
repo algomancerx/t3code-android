@@ -1,11 +1,11 @@
 /*
  * libandroid_compat.c - Minimal glibc LD_PRELOAD shim for Android SELinux.
  *
- * Android's untrusted_app SELinux policy blocks link(2) / linkat(2) with EACCES.
- * Node/Effect (used by T3 Code) uses FileSystem.link(tmp, target) for atomic
- * file writes. When linkat() fails with EACCES/EPERM, this shim falls back to
- * copying the source file to the destination with O_CREAT | O_EXCL, preserving
- * link(2)'s EEXIST semantics and zero-dependency AArch64 syscalls.
+ * 1. link() / linkat(): Android's untrusted_app SELinux policy blocks link(2)
+ *    with EACCES. Falls back to copying with O_CREAT | O_EXCL.
+ * 2. getifaddrs() / freeifaddrs(): Android's SELinux blocks netlink RTM_GETADDR
+ *    (EACCES=13), causing Node's os.networkInterfaces() / uv_interface_addresses()
+ *    to throw. Returns a minimal loopback-only `lo` (127.0.0.1) interface list.
  */
 
 #define AT_FDCWD (-100)
@@ -22,6 +22,11 @@
 
 #define EPERM 1
 #define EACCES 13
+
+#define AF_INET 2
+#define IFF_UP 0x1
+#define IFF_LOOPBACK 0x8
+#define IFF_RUNNING 0x40
 
 extern int *__errno_location(void) __attribute__((weak));
 
@@ -112,4 +117,53 @@ int linkat(int olddirfd, const char *oldpath, int newdirfd, const char *newpath,
 
 int link(const char *oldpath, const char *newpath) {
     return linkat(AT_FDCWD, oldpath, AT_FDCWD, newpath, 0);
+}
+
+/* Minimal AArch64 glibc ABI-compatible sockaddr_in & ifaddrs */
+struct compat_sockaddr_in {
+    unsigned short sin_family;
+    unsigned short sin_port;
+    unsigned int sin_addr;
+    unsigned char sin_zero[8];
+};
+
+struct compat_ifaddrs {
+    struct compat_ifaddrs *ifa_next;
+    char *ifa_name;
+    unsigned int ifa_flags;
+    struct compat_sockaddr_in *ifa_addr;
+    struct compat_sockaddr_in *ifa_netmask;
+    union {
+        struct compat_sockaddr_in *ifu_broadaddr;
+        struct compat_sockaddr_in *ifu_dstaddr;
+    } ifa_ifu;
+    void *ifa_data;
+};
+
+static char lo_name[] = "lo";
+static struct compat_sockaddr_in lo_addr = {
+    AF_INET, 0, 0x0100007fU, {0} /* 127.0.0.1 in little-endian network byte order */
+};
+static struct compat_sockaddr_in lo_mask = {
+    AF_INET, 0, 0x000000ffU, {0} /* 255.0.0.0 */
+};
+static struct compat_ifaddrs lo_ifa = {
+    (struct compat_ifaddrs *)0,
+    lo_name,
+    IFF_UP | IFF_LOOPBACK | IFF_RUNNING,
+    &lo_addr,
+    &lo_mask,
+    { (struct compat_sockaddr_in *)0 },
+    (void *)0
+};
+
+int getifaddrs(struct compat_ifaddrs **ifap) {
+    if (ifap) {
+        *ifap = &lo_ifa;
+    }
+    return 0;
+}
+
+void freeifaddrs(struct compat_ifaddrs *ifa) {
+    (void)ifa;
 }

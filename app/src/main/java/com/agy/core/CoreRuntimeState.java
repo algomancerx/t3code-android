@@ -10,6 +10,8 @@ public final class CoreRuntimeState {
 
     /** Published once the core answers on its loopback port. */
     public static volatile String serverUrl = null;
+    /** One-time startup pairing URL (http://127.0.0.1:<port>/#token=...) emitted by t3 serve --mode web. */
+    public static volatile String pairingUrl = null;
     public static volatile int httpsPort = RuntimeConfig.DEFAULT_HTTPS_PORT;
     public static volatile String csrfToken = null;
 
