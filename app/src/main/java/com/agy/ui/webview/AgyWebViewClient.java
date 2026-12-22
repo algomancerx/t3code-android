@@ -234,8 +234,21 @@ public final class AgyWebViewClient extends WebViewClient {
         } catch (Exception e) {
             Log.w(TAG, "mobile_bridge injection failed: " + e.getMessage());
         }
+        revealIfPaired(v, url);
         if (listener != null) {
             listener.onPageFinished(url);
+        }
+    }
+
+    @Override
+    public void doUpdateVisitedHistory(WebView v, String url, boolean isReload) {
+        super.doUpdateVisitedHistory(v, url, isReload);
+        revealIfPaired(v, url);
+    }
+
+    private static void revealIfPaired(WebView v, String url) {
+        if (v != null && v.getAlpha() < 1f && url != null && !url.contains("/pair")) {
+            v.animate().alpha(1f).setDuration(120L).start();
         }
     }
 }

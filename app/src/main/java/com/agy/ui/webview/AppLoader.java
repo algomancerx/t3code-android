@@ -27,6 +27,17 @@ public final class AppLoader {
         String pairingUrl = CoreRuntimeState.pairingUrl;
         if (pairingUrl != null && !pairingUrl.isEmpty()) {
             CoreRuntimeState.pairingUrl = null;
+            // Hide the WebView while /pair#token=... exchanges the session cookie so the
+            // "Pair with this environment" card never flashes on startup (UI-02).
+            webView.setAlpha(0f);
+            webView.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (webView.getAlpha() < 1f) {
+                        webView.setAlpha(1f);
+                    }
+                }
+            }, 3500L);
             webView.loadUrl(pairingUrl);
         } else {
             webView.loadUrl(CoreUrl.startUrl(port));
