@@ -92,6 +92,13 @@ def pack_binaries(core_bin_path: str, loader_path: str, shims_dir: str, dest_bin
             make_exec(dst_t3_launch)
             installed.append("t3-launch")
 
+        src_agy = os.path.join(sys_dir, "agy")
+        if os.path.isfile(src_agy):
+            dst_agy = os.path.join(dest_bin_dir, "agy")
+            copy_text_lf(src_agy, dst_agy)
+            make_exec(dst_agy)
+            installed.append("agy")
+
         src_open_helper = os.path.join(sys_dir, "open_helper.sh")
         if os.path.isfile(src_open_helper):
             dst_f = os.path.join(dest_bin_dir, "open_helper")

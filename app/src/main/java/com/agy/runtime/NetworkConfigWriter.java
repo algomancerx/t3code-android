@@ -35,6 +35,7 @@ public final class NetworkConfigWriter {
         }
         writeIfChanged(new File(etc, "resolv.conf"), resolv.toString());
         writeIfChanged(new File(etc, "hosts"), "127.0.0.1 localhost\n");
+        writeIfChanged(new File(etc, "nsswitch.conf"), "hosts: files dns\n");
     }
 
     private static void writeIfChanged(File target, String content) {

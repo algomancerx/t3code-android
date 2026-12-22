@@ -31,6 +31,11 @@
 #define SYS_read 63
 #define SYS_write 64
 #define SYS_newfstatat 79
+#define SYS_execve 221
+
+#define X_OK 1
+#define ENOSYS 38
+#define RTLD_NEXT ((void *)-1L)
 
 #define EPERM 1
 #define EACCES 13
@@ -43,6 +48,7 @@
 extern int *__errno_location(void) __attribute__((weak));
 extern char **environ __attribute__((weak));
 extern void *fdopen(int fd, const char *mode) __attribute__((weak));
+extern void *dlsym(void *handle, const char *symbol) __attribute__((weak));
 
 static void set_errno(int err) {
     if (__errno_location) {
@@ -217,8 +223,28 @@ static const char *compat_getenv_home(void) {
     return (const char *)0;
 }
 
+static const char *match_etc_suffix(const char *path) {
+    if (!path) {
+        return (const char *)0;
+    }
+    if (compat_streq(path, "/etc/resolv.conf") || compat_streq(path, "etc/resolv.conf")
+            || compat_streq(path, "/data/data/com.termux/files/usr/glibc/etc/resolv.conf")) {
+        return "/etc/resolv.conf";
+    }
+    if (compat_streq(path, "/etc/hosts") || compat_streq(path, "etc/hosts")
+            || compat_streq(path, "/data/data/com.termux/files/usr/glibc/etc/hosts")) {
+        return "/etc/hosts";
+    }
+    if (compat_streq(path, "/etc/nsswitch.conf") || compat_streq(path, "etc/nsswitch.conf")
+            || compat_streq(path, "/data/data/com.termux/files/usr/glibc/etc/nsswitch.conf")) {
+        return "/etc/nsswitch.conf";
+    }
+    return (const char *)0;
+}
+
 static const char *rewrite_etc_path(const char *path, char *buf, unsigned long cap) {
-    if (!path || (!compat_streq(path, "/etc/resolv.conf") && !compat_streq(path, "/etc/hosts"))) {
+    const char *suffix = match_etc_suffix(path);
+    if (!suffix) {
         return path;
     }
     const char *home = compat_getenv_home();
@@ -226,7 +252,7 @@ static const char *rewrite_etc_path(const char *path, char *buf, unsigned long c
         return path;
     }
     unsigned long hlen = compat_strlen(home);
-    unsigned long plen = compat_strlen(path);
+    unsigned long plen = compat_strlen(suffix);
     while (hlen > 1 && home[hlen - 1] == '/') {
         hlen--;
     }
@@ -237,7 +263,7 @@ static const char *rewrite_etc_path(const char *path, char *buf, unsigned long c
         buf[i] = home[i];
     }
     for (unsigned long i = 0; i < plen; i++) {
-        buf[hlen + i] = path[i];
+        buf[hlen + i] = suffix[i];
     }
     buf[hlen + plen] = '\0';
     return buf;
@@ -406,4 +432,77 @@ int stat(const char *pathname, void *statbuf) {
 
 int stat64(const char *pathname, void *statbuf) {
     return fstatat(AT_FDCWD, pathname, statbuf, 0);
+}
+
+static const char *rewrite_shell_path(const char *path, char *buf, unsigned long cap) {
+    if (!path) {
+        return path;
+    }
+    if (compat_streq(path, "/bin/sh")) {
+        return "/system/bin/sh";
+    }
+    if (compat_streq(path, "/bin/bash")) {
+        const char *home = compat_getenv_home();
+        const char *suffix = "/runtime/bin/bash";
+        if (home && home[0] != '\0') {
+            unsigned long hlen = compat_strlen(home);
+            unsigned long slen = compat_strlen(suffix);
+            while (hlen > 1 && home[hlen - 1] == '/') {
+                hlen--;
+            }
+            if (hlen + slen + 1 <= cap) {
+                for (unsigned long i = 0; i < hlen; i++) {
+                    buf[i] = home[i];
+                }
+                for (unsigned long i = 0; i < slen; i++) {
+                    buf[hlen + i] = suffix[i];
+                }
+                buf[hlen + slen] = '\0';
+                if (sc4(SYS_faccessat, (long)AT_FDCWD, (long)buf, X_OK, 0) == 0) {
+                    return buf;
+                }
+            }
+        }
+        return "/system/bin/sh";
+    }
+    return path;
+}
+
+int execve(const char *pathname, char *const argv[], char *const envp[]) {
+    char shbuf[512];
+    const char *target = rewrite_shell_path(pathname, shbuf, sizeof(shbuf));
+    long ret = sc3(SYS_execve, (long)target, (long)argv, (long)envp);
+    set_errno((int)(-ret));
+    return -1;
+}
+
+typedef int (*posix_spawn_fn)(void *pid, const char *path, const void *file_actions,
+                              const void *attrp, char *const argv[], char *const envp[]);
+
+int posix_spawn(void *pid, const char *path, const void *file_actions,
+                const void *attrp, char *const argv[], char *const envp[]) {
+    static posix_spawn_fn real_spawn = (posix_spawn_fn)0;
+    if (!real_spawn && dlsym) {
+        real_spawn = (posix_spawn_fn)dlsym(RTLD_NEXT, "posix_spawn");
+    }
+    if (!real_spawn) {
+        return ENOSYS;
+    }
+    char shbuf[512];
+    const char *target = rewrite_shell_path(path, shbuf, sizeof(shbuf));
+    return real_spawn(pid, target, file_actions, attrp, argv, envp);
+}
+
+int posix_spawnp(void *pid, const char *file, const void *file_actions,
+                 const void *attrp, char *const argv[], char *const envp[]) {
+    static posix_spawn_fn real_spawnp = (posix_spawn_fn)0;
+    if (!real_spawnp && dlsym) {
+        real_spawnp = (posix_spawn_fn)dlsym(RTLD_NEXT, "posix_spawnp");
+    }
+    if (!real_spawnp) {
+        return ENOSYS;
+    }
+    char shbuf[512];
+    const char *target = rewrite_shell_path(file, shbuf, sizeof(shbuf));
+    return real_spawnp(pid, target, file_actions, attrp, argv, envp);
 }
