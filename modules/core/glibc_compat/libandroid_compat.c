@@ -434,7 +434,230 @@ int stat64(const char *pathname, void *statbuf) {
     return fstatat(AT_FDCWD, pathname, statbuf, 0);
 }
 
-static const char *rewrite_shell_path(const char *path, char *buf, unsigned long cap) {
+static const char *compat_getenv_from(char *const envp[], const char *key) {
+    if (!envp || !key) {
+        return (const char *)0;
+    }
+    unsigned long klen = compat_strlen(key);
+    for (int i = 0; envp[i] != (char *)0; i++) {
+        const char *e = envp[i];
+        unsigned long j = 0;
+        while (j < klen && e[j] == key[j]) {
+            j++;
+        }
+        if (j == klen && e[j] == '=') {
+            return e + klen + 1;
+        }
+    }
+    return (const char *)0;
+}
+
+static int compat_contains(const char *hay, const char *needle) {
+    if (!hay || !needle) {
+        return 0;
+    }
+    unsigned long nlen = compat_strlen(needle);
+    if (nlen == 0) {
+        return 1;
+    }
+    for (unsigned long i = 0; hay[i] != '\0'; i++) {
+        unsigned long j = 0;
+        while (j < nlen && hay[i + j] == needle[j]) {
+            j++;
+        }
+        if (j == nlen) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int compat_starts_with(const char *s, const char *prefix) {
+    if (!s || !prefix) {
+        return 0;
+    }
+    while (*prefix) {
+        if (*s != *prefix) {
+            return 0;
+        }
+        s++;
+        prefix++;
+    }
+    return 1;
+}
+
+static const char *compat_basename(const char *path) {
+    if (!path) {
+        return "";
+    }
+    const char *base = path;
+    for (const char *p = path; *p != '\0'; p++) {
+        if (*p == '/') {
+            base = p + 1;
+        }
+    }
+    return base;
+}
+
+static int compat_join_path(char *buf, unsigned long cap, const char *base, const char *suffix) {
+    if (!base || base[0] == '\0' || !suffix) {
+        return 0;
+    }
+    unsigned long blen = compat_strlen(base);
+    unsigned long slen = compat_strlen(suffix);
+    while (blen > 1 && base[blen - 1] == '/') {
+        blen--;
+    }
+    if (blen + slen + 1 > cap) {
+        return 0;
+    }
+    for (unsigned long i = 0; i < blen; i++) {
+        buf[i] = base[i];
+    }
+    for (unsigned long i = 0; i < slen; i++) {
+        buf[blen + i] = suffix[i];
+    }
+    buf[blen + slen] = '\0';
+    return 1;
+}
+
+static unsigned short read_u16_le(const unsigned char *p) {
+    return (unsigned short)p[0] | ((unsigned short)p[1] << 8);
+}
+
+static unsigned int read_u32_le(const unsigned char *p) {
+    return (unsigned int)p[0]
+            | ((unsigned int)p[1] << 8)
+            | ((unsigned int)p[2] << 16)
+            | ((unsigned int)p[3] << 24);
+}
+
+static unsigned long read_u64_le(const unsigned char *p) {
+    unsigned long v = 0;
+    for (int i = 0; i < 8; i++) {
+        v |= ((unsigned long)p[i] << (i * 8));
+    }
+    return v;
+}
+
+static int read_file_head(const char *path, unsigned char *buf, unsigned long cap, long *out_len) {
+    long fd = sc4(SYS_openat, (long)AT_FDCWD, (long)path, O_RDONLY | O_CLOEXEC, 0);
+    if (fd < 0) {
+        return 0;
+    }
+    long n = sc3(SYS_read, fd, (long)buf, (long)cap);
+    sc1(SYS_close, fd);
+    if (n <= 0) {
+        return 0;
+    }
+    *out_len = n;
+    return 1;
+}
+
+static int is_glibc_aarch64_elf(const char *path) {
+    if (!path || compat_streq(compat_basename(path), "ld-linux-aarch64.so.1")) {
+        return 0;
+    }
+    unsigned char hdr[64];
+    long n = 0;
+    if (!read_file_head(path, hdr, sizeof(hdr), &n) || n < 64) {
+        return 0;
+    }
+    /* ELF64 little-endian AArch64 (EM_AARCH64 = 183) */
+    if (hdr[0] != 0x7f || hdr[1] != 'E' || hdr[2] != 'L' || hdr[3] != 'F'
+            || hdr[4] != 2 || hdr[5] != 1) {
+        return 0;
+    }
+    if (read_u16_le(hdr + 18) != 183) {
+        return 0;
+    }
+    unsigned long phoff = read_u64_le(hdr + 32);
+    unsigned short phentsize = read_u16_le(hdr + 54);
+    unsigned short phnum = read_u16_le(hdr + 56);
+    if (phentsize < 56 || phnum == 0 || phnum > 64) {
+        return 0;
+    }
+    long fd = sc4(SYS_openat, (long)AT_FDCWD, (long)path, O_RDONLY | O_CLOEXEC, 0);
+    if (fd < 0) {
+        return 0;
+    }
+    int matched = 0;
+    unsigned char pht[64 * 64];
+    unsigned long total_ph = (unsigned long)phnum * (unsigned long)phentsize;
+    if (phoff < 4096 && total_ph <= sizeof(pht)) {
+        /* Read up to phoff + total_ph by skipping phoff bytes into a small stack buffer */
+        unsigned char skip[256];
+        unsigned long rem = phoff;
+        int ok = 1;
+        while (rem > 0) {
+            unsigned long chunk = rem > sizeof(skip) ? sizeof(skip) : rem;
+            long r = sc3(SYS_read, fd, (long)skip, (long)chunk);
+            if (r <= 0) {
+                ok = 0;
+                break;
+            }
+            rem -= (unsigned long)r;
+        }
+        unsigned long got = 0;
+        while (ok && got < total_ph) {
+            long r = sc3(SYS_read, fd, (long)(pht + got), (long)(total_ph - got));
+            if (r <= 0) {
+                ok = 0;
+                break;
+            }
+            got += (unsigned long)r;
+        }
+        if (ok) {
+            for (unsigned short i = 0; i < phnum; i++) {
+                const unsigned char *ph = pht + (unsigned long)i * phentsize;
+                if (read_u32_le(ph) == 3 /* PT_INTERP */) {
+                    unsigned long ioff = read_u64_le(ph + 8);
+                    unsigned long isz = read_u64_le(ph + 32);
+                    if (isz > 0 && isz < 256 && ioff < 16384) {
+                        sc1(SYS_close, fd);
+                        fd = sc4(SYS_openat, (long)AT_FDCWD, (long)path, O_RDONLY | O_CLOEXEC, 0);
+                        if (fd < 0) {
+                            return 0;
+                        }
+                        unsigned long skip_rem = ioff;
+                        int iok = 1;
+                        while (skip_rem > 0) {
+                            unsigned long ch = skip_rem > sizeof(skip) ? sizeof(skip) : skip_rem;
+                            long r = sc3(SYS_read, fd, (long)skip, (long)ch);
+                            if (r <= 0) {
+                                iok = 0;
+                                break;
+                            }
+                            skip_rem -= (unsigned long)r;
+                        }
+                        char interp[256];
+                        unsigned long igot = 0;
+                        while (iok && igot < isz) {
+                            long r = sc3(SYS_read, fd, (long)(interp + igot), (long)(isz - igot));
+                            if (r <= 0) {
+                                iok = 0;
+                                break;
+                            }
+                            igot += (unsigned long)r;
+                        }
+                        if (iok) {
+                            interp[isz] = '\0';
+                            if (compat_contains(interp, "ld-linux-aarch64")
+                                    && !compat_starts_with(interp, "/system/")) {
+                                matched = 1;
+                            }
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    sc1(SYS_close, fd);
+    return matched;
+}
+
+static const char *rewrite_shell_path(const char *path, char *buf, unsigned long cap, char *const envp[]) {
     if (!path) {
         return path;
     }
@@ -442,35 +665,231 @@ static const char *rewrite_shell_path(const char *path, char *buf, unsigned long
         return "/system/bin/sh";
     }
     if (compat_streq(path, "/bin/bash")) {
-        const char *home = compat_getenv_home();
-        const char *suffix = "/runtime/bin/bash";
-        if (home && home[0] != '\0') {
-            unsigned long hlen = compat_strlen(home);
-            unsigned long slen = compat_strlen(suffix);
-            while (hlen > 1 && home[hlen - 1] == '/') {
-                hlen--;
-            }
-            if (hlen + slen + 1 <= cap) {
-                for (unsigned long i = 0; i < hlen; i++) {
-                    buf[i] = home[i];
-                }
-                for (unsigned long i = 0; i < slen; i++) {
-                    buf[hlen + i] = suffix[i];
-                }
-                buf[hlen + slen] = '\0';
-                if (sc4(SYS_faccessat, (long)AT_FDCWD, (long)buf, X_OK, 0) == 0) {
-                    return buf;
-                }
-            }
+        const char *home = compat_getenv_from(envp, "HOME");
+        if (!home || home[0] == '\0') {
+            home = compat_getenv_home();
+        }
+        if (compat_join_path(buf, cap, home, "/runtime/bin/bash")
+                && sc4(SYS_faccessat, (long)AT_FDCWD, (long)buf, X_OK, 0) == 0) {
+            return buf;
         }
         return "/system/bin/sh";
+    }
+    if (compat_streq(path, "/usr/bin/env")) {
+        const char *prefix = compat_getenv_from(envp, "PREFIX");
+        if (!prefix || prefix[0] == '\0') {
+            prefix = compat_getenv_from(environ, "PREFIX");
+        }
+        if (compat_join_path(buf, cap, prefix, "/bin/env")
+                && sc4(SYS_faccessat, (long)AT_FDCWD, (long)buf, X_OK, 0) == 0) {
+            return buf;
+        }
+        return "/system/bin/env";
     }
     return path;
 }
 
+static const char *resolve_in_path(const char *file, char *const envp[], char *buf, unsigned long cap) {
+    if (!file || file[0] == '\0' || compat_contains(file, "/")) {
+        return file;
+    }
+    const char *path_env = compat_getenv_from(envp, "PATH");
+    if (!path_env || path_env[0] == '\0') {
+        path_env = compat_getenv_from(environ, "PATH");
+    }
+    if (!path_env || path_env[0] == '\0') {
+        return file;
+    }
+    unsigned long flen = compat_strlen(file);
+    const char *p = path_env;
+    while (*p != '\0') {
+        const char *start = p;
+        while (*p != '\0' && *p != ':') {
+            p++;
+        }
+        unsigned long dlen = (unsigned long)(p - start);
+        if (dlen > 0 && dlen + 1 + flen + 1 <= cap) {
+            for (unsigned long i = 0; i < dlen; i++) {
+                buf[i] = start[i];
+            }
+            unsigned long off = dlen;
+            if (buf[off - 1] != '/') {
+                buf[off++] = '/';
+            }
+            for (unsigned long i = 0; i < flen; i++) {
+                buf[off + i] = file[i];
+            }
+            buf[off + flen] = '\0';
+            if (sc4(SYS_faccessat, (long)AT_FDCWD, (long)buf, X_OK, 0) == 0) {
+                return buf;
+            }
+        }
+        if (*p == ':') {
+            p++;
+        }
+    }
+    return file;
+}
+
+static int build_glibc_loader_argv(const char *target, char *const argv[], char *const envp[],
+                                   char *loader_buf, unsigned long loader_cap,
+                                   char *libpath_buf, unsigned long libpath_cap,
+                                   char *preload_buf, unsigned long preload_cap,
+                                   char *out_argv[], int max_argv) {
+    const char *home = compat_getenv_from(envp, "HOME");
+    if (!home || home[0] == '\0') {
+        home = compat_getenv_home();
+    }
+    if (!home || home[0] == '\0') {
+        return 0;
+    }
+    if (!compat_join_path(loader_buf, loader_cap, home, "/runtime/t3/ld-linux-aarch64.so.1")
+            || sc4(SYS_faccessat, (long)AT_FDCWD, (long)loader_buf, X_OK, 0) != 0) {
+        if (!compat_join_path(loader_buf, loader_cap, home, "/runtime/lib/ld-linux-aarch64.so.1")
+                || sc4(SYS_faccessat, (long)AT_FDCWD, (long)loader_buf, X_OK, 0) != 0) {
+            return 0;
+        }
+    }
+    char rlib[512], tlib[512];
+    if (!compat_join_path(rlib, sizeof(rlib), home, "/runtime/lib")
+            || !compat_join_path(tlib, sizeof(tlib), home, "/runtime/t3/lib")) {
+        return 0;
+    }
+    unsigned long rlen = compat_strlen(rlib);
+    unsigned long tlen = compat_strlen(tlib);
+    if (rlen + 1 + tlen + 1 > libpath_cap) {
+        return 0;
+    }
+    for (unsigned long i = 0; i < rlen; i++) libpath_buf[i] = rlib[i];
+    libpath_buf[rlen] = ':';
+    for (unsigned long i = 0; i < tlen; i++) libpath_buf[rlen + 1 + i] = tlib[i];
+    libpath_buf[rlen + 1 + tlen] = '\0';
+
+    char compat_so[512], lse_so[512];
+    if (!compat_join_path(compat_so, sizeof(compat_so), home, "/runtime/lib/libandroid_compat.so")) {
+        return 0;
+    }
+    unsigned long clen = compat_strlen(compat_so);
+    if (clen + 1 > preload_cap) {
+        return 0;
+    }
+    for (unsigned long i = 0; i < clen; i++) preload_buf[i] = compat_so[i];
+    preload_buf[clen] = '\0';
+    if (compat_join_path(lse_so, sizeof(lse_so), home, "/runtime/lib/liblse_compat.so")
+            && sc4(SYS_faccessat, (long)AT_FDCWD, (long)lse_so, 0, 0) == 0) {
+        unsigned long llen = compat_strlen(lse_so);
+        if (clen + 1 + llen + 1 <= preload_cap) {
+            preload_buf[clen] = ':';
+            for (unsigned long i = 0; i < llen; i++) preload_buf[clen + 1 + i] = lse_so[i];
+            preload_buf[clen + 1 + llen] = '\0';
+        }
+    }
+
+    int idx = 0;
+    out_argv[idx++] = loader_buf;
+    out_argv[idx++] = (char *)"--library-path";
+    out_argv[idx++] = libpath_buf;
+    out_argv[idx++] = (char *)"--preload";
+    out_argv[idx++] = preload_buf;
+    out_argv[idx++] = (char *)target;
+    if (argv) {
+        for (int i = 1; argv[i] != (char *)0 && idx < max_argv - 1; i++) {
+            out_argv[idx++] = argv[i];
+        }
+    }
+    out_argv[idx] = (char *)0;
+    return 1;
+}
+
+static int build_shebang_argv(const char *target, char *const argv[], char *const envp[],
+                              char *line_buf, unsigned long line_cap,
+                              char *interp_buf, unsigned long interp_cap,
+                              char *out_argv[], int max_argv) {
+    unsigned char raw[256];
+    long n = 0;
+    if (!read_file_head(target, raw, sizeof(raw) - 1, &n) || n < 3) {
+        return 0;
+    }
+    if (raw[0] != '#' || raw[1] != '!') {
+        return 0;
+    }
+    raw[n] = '\0';
+    unsigned long i = 2;
+    while (i < (unsigned long)n && (raw[i] == ' ' || raw[i] == '\t')) {
+        i++;
+    }
+    unsigned long j = 0;
+    while (i < (unsigned long)n && raw[i] != '\n' && raw[i] != '\r' && j + 1 < line_cap) {
+        line_buf[j++] = (char)raw[i++];
+    }
+    while (j > 0 && (line_buf[j - 1] == ' ' || line_buf[j - 1] == '\t')) {
+        j--;
+    }
+    line_buf[j] = '\0';
+    if (j == 0) {
+        return 0;
+    }
+    char *sp = line_buf;
+    while (*sp != '\0' && *sp != ' ' && *sp != '\t') {
+        sp++;
+    }
+    char *opt_arg = (char *)0;
+    if (*sp != '\0') {
+        *sp++ = '\0';
+        while (*sp == ' ' || *sp == '\t') {
+            sp++;
+        }
+        if (*sp != '\0') {
+            opt_arg = sp;
+        }
+    }
+    const char *orig_interp = line_buf;
+    const char *mapped = rewrite_shell_path(orig_interp, interp_buf, interp_cap, envp);
+    if (mapped == orig_interp) {
+        return 0;
+    }
+    int idx = 0;
+    out_argv[idx++] = (char *)mapped;
+    if (opt_arg && idx < max_argv - 2) {
+        out_argv[idx++] = opt_arg;
+    }
+    out_argv[idx++] = (char *)target;
+    if (argv) {
+        for (int k = 1; argv[k] != (char *)0 && idx < max_argv - 1; k++) {
+            out_argv[idx++] = argv[k];
+        }
+    }
+    out_argv[idx] = (char *)0;
+    return 1;
+}
+
 int execve(const char *pathname, char *const argv[], char *const envp[]) {
     char shbuf[512];
-    const char *target = rewrite_shell_path(pathname, shbuf, sizeof(shbuf));
+    const char *target = rewrite_shell_path(pathname, shbuf, sizeof(shbuf), envp);
+
+    char *new_argv[256];
+    char loader_buf[512], libpath_buf[1024], preload_buf[1024];
+    if (is_glibc_aarch64_elf(target)
+            && build_glibc_loader_argv(target, argv, envp,
+                                       loader_buf, sizeof(loader_buf),
+                                       libpath_buf, sizeof(libpath_buf),
+                                       preload_buf, sizeof(preload_buf),
+                                       new_argv, 256)) {
+        long ret = sc3(SYS_execve, (long)new_argv[0], (long)new_argv, (long)envp);
+        set_errno((int)(-ret));
+        return -1;
+    }
+
+    char line_buf[256], interp_buf[512];
+    if (build_shebang_argv(target, argv, envp,
+                           line_buf, sizeof(line_buf),
+                           interp_buf, sizeof(interp_buf),
+                           new_argv, 256)) {
+        long ret = sc3(SYS_execve, (long)new_argv[0], (long)new_argv, (long)envp);
+        set_errno((int)(-ret));
+        return -1;
+    }
+
     long ret = sc3(SYS_execve, (long)target, (long)argv, (long)envp);
     set_errno((int)(-ret));
     return -1;
@@ -489,7 +908,27 @@ int posix_spawn(void *pid, const char *path, const void *file_actions,
         return ENOSYS;
     }
     char shbuf[512];
-    const char *target = rewrite_shell_path(path, shbuf, sizeof(shbuf));
+    const char *target = rewrite_shell_path(path, shbuf, sizeof(shbuf), envp);
+
+    char *new_argv[256];
+    char loader_buf[512], libpath_buf[1024], preload_buf[1024];
+    if (is_glibc_aarch64_elf(target)
+            && build_glibc_loader_argv(target, argv, envp,
+                                       loader_buf, sizeof(loader_buf),
+                                       libpath_buf, sizeof(libpath_buf),
+                                       preload_buf, sizeof(preload_buf),
+                                       new_argv, 256)) {
+        return real_spawn(pid, new_argv[0], file_actions, attrp, new_argv, envp);
+    }
+
+    char line_buf[256], interp_buf[512];
+    if (build_shebang_argv(target, argv, envp,
+                           line_buf, sizeof(line_buf),
+                           interp_buf, sizeof(interp_buf),
+                           new_argv, 256)) {
+        return real_spawn(pid, new_argv[0], file_actions, attrp, new_argv, envp);
+    }
+
     return real_spawn(pid, target, file_actions, attrp, argv, envp);
 }
 
@@ -502,7 +941,30 @@ int posix_spawnp(void *pid, const char *file, const void *file_actions,
     if (!real_spawnp) {
         return ENOSYS;
     }
-    char shbuf[512];
-    const char *target = rewrite_shell_path(file, shbuf, sizeof(shbuf));
+    char shbuf[512], pathbuf[512];
+    const char *target = rewrite_shell_path(file, shbuf, sizeof(shbuf), envp);
+    if (target == file) {
+        target = resolve_in_path(file, envp, pathbuf, sizeof(pathbuf));
+    }
+
+    char *new_argv[256];
+    char loader_buf[512], libpath_buf[1024], preload_buf[1024];
+    if (is_glibc_aarch64_elf(target)
+            && build_glibc_loader_argv(target, argv, envp,
+                                       loader_buf, sizeof(loader_buf),
+                                       libpath_buf, sizeof(libpath_buf),
+                                       preload_buf, sizeof(preload_buf),
+                                       new_argv, 256)) {
+        return real_spawnp(pid, new_argv[0], file_actions, attrp, new_argv, envp);
+    }
+
+    char line_buf[256], interp_buf[512];
+    if (build_shebang_argv(target, argv, envp,
+                           line_buf, sizeof(line_buf),
+                           interp_buf, sizeof(interp_buf),
+                           new_argv, 256)) {
+        return real_spawnp(pid, new_argv[0], file_actions, attrp, new_argv, envp);
+    }
+
     return real_spawnp(pid, target, file_actions, attrp, argv, envp);
 }

@@ -27,15 +27,28 @@ public final class CoreEnvironment {
                 + " appDataDir=" + rm.getAppDataDir().getAbsolutePath()
                 + " projectsDir=" + rm.getProjectsDir().getAbsolutePath()
                 + " TMPDIR=" + rm.appContext().getCacheDir().getAbsolutePath());
-        env.put("SSL_CERT_FILE", rm.getCertFile().getAbsolutePath());
+        File certFile = rm.getCertFile();
+        if (certFile != null && certFile.isFile() && certFile.length() > 0) {
+            String certPath = certFile.getAbsolutePath();
+            env.put("SSL_CERT_FILE", certPath);
+            env.put("CURL_CA_BUNDLE", certPath);
+            env.put("REQUESTS_CA_BUNDLE", certPath);
+        } else {
+            Log.w(TAG, "CA bundle missing or empty: " + (certFile != null ? certFile.getAbsolutePath() : "null"));
+        }
         File prefix = new File(files, com.agy.install.EnvPaths.PREFIX_DIR);
         File prefixBin = new File(prefix, "bin");
+        File localBin = new File(files, ".local/bin");
+        File npmGlobalBin = new File(files, ".npm-global/bin");
         String inheritedPath = env.get("PATH");
-        // Keep runtime/bin first so glibc language_server resolves Bionic tools
+        // Keep runtime/bin first so glibc processes resolve Bionic tools
         // (node, python3, git, ...) through their clean LD_LIBRARY_PATH bridges,
-        // followed by $PREFIX/bin so newly installed Termux binaries are always on PATH.
+        // followed by $PREFIX/bin and user CLI install dirs ($HOME/.local/bin,
+        // $HOME/.npm-global/bin) so vendor installers are always discoverable.
         env.put("PATH", bin.getAbsolutePath()
                 + ":" + prefixBin.getAbsolutePath()
+                + ":" + localBin.getAbsolutePath()
+                + ":" + npmGlobalBin.getAbsolutePath()
                 + (inheritedPath == null || inheritedPath.isEmpty() ? "" : ":" + inheritedPath));
         // The core's PTY spawner uses $SHELL (or falls back to /bin/bash, which
         // does not exist on Android). Prefer the runtime/bin/bash bridge so
