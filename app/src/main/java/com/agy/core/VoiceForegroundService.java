@@ -48,7 +48,7 @@ public final class VoiceForegroundService extends Service {
     public static final String EXTRA_STATUS_TEXT = "status_text";
     public static final String EXTRA_SPEAKERPHONE = "speakerphone";
 
-    private static final String PERMISSION_INTERNAL_BROADCAST = "com.agy.permission.INTERNAL_BROADCAST";
+    private static final String PERMISSION_INTERNAL_BROADCAST = "dev.t3code.android.permission.INTERNAL_BROADCAST";
     private static final String DEFAULT_STATUS_TEXT = "Voice session active";
     private static final long WAKE_LOCK_TIMEOUT_MS = 60L * 60L * 1000L;
 

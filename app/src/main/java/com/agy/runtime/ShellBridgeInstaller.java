@@ -115,7 +115,7 @@ public final class ShellBridgeInstaller {
                 + "  /system/bin/cmd camera set-torch-mode 0 \"$STATE\" >/dev/null 2>&1 || true\n"
                 + "fi\n"
                 + "if [ -x /system/bin/am ]; then\n"
-                + "  /system/bin/am broadcast -a com.agy.ACTION_TORCH -p " + pkg + " --ez enabled \"$ENABLE\" --es state \"$STATE\" >/dev/null 2>&1 || true\n"
+                + "  /system/bin/am broadcast --user 0 -a com.agy.ACTION_TORCH -p " + pkg + " --ez enabled \"$ENABLE\" --es state \"$STATE\" >/dev/null 2>&1 || true\n"
                 + "fi\n"
                 + "echo \"Flashlight set to $STATE\"\n"
                 + "exit 0\n";
@@ -296,7 +296,7 @@ public final class ShellBridgeInstaller {
         sb.append("echo \"AGY_OPEN_URL=$URL\"\n");
         sb.append("echo \"ANTIGRAVITY_OPEN_URL: $URL\"\n");
         sb.append("if [ -x /system/bin/am ]; then\n");
-        sb.append("  /system/bin/am broadcast -a com.agy.ACTION_OPEN_URL -p ").append(pkg).append(" --es url \"$URL\" >/dev/null 2>&1 || true\n");
+        sb.append("  /system/bin/am broadcast --user 0 -a com.agy.ACTION_OPEN_URL -p ").append(pkg).append(" --es url \"$URL\" >/dev/null 2>&1 || true\n");
         sb.append("fi\n");
         sb.append("exit 0\n");
         writeScript(bridge, sb.toString());

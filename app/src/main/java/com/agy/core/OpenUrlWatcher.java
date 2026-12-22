@@ -55,7 +55,7 @@ public final class OpenUrlWatcher {
             IntentFilter filter = new IntentFilter("com.agy.ACTION_OPEN_URL");
             // The /system/bin/am shim is launched by the app-owned core process.
             // Keep delivery inside this signed app UID; external apps cannot spoof it.
-            String senderPermission = "com.agy.permission.INTERNAL_BROADCAST";
+            String senderPermission = "dev.t3code.android.permission.INTERNAL_BROADCAST";
             if (Build.VERSION.SDK_INT >= 33) {
                 appContext.registerReceiver(openUrlReceiver, filter, senderPermission, null,
                         Context.RECEIVER_NOT_EXPORTED);

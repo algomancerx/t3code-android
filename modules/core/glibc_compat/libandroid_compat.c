@@ -686,6 +686,25 @@ static const char *rewrite_shell_path(const char *path, char *buf, unsigned long
         }
         return "/system/bin/env";
     }
+    if (compat_streq(path, "/usr/bin/tar") || compat_streq(path, "/bin/tar")) {
+        const char *home = compat_getenv_from(envp, "HOME");
+        if (!home || home[0] == '\0') {
+            home = compat_getenv_home();
+        }
+        if (compat_join_path(buf, cap, home, "/runtime/bin/tar")
+                && sc4(SYS_faccessat, (long)AT_FDCWD, (long)buf, X_OK, 0) == 0) {
+            return buf;
+        }
+        const char *prefix = compat_getenv_from(envp, "PREFIX");
+        if (!prefix || prefix[0] == '\0') {
+            prefix = compat_getenv_from(environ, "PREFIX");
+        }
+        if (compat_join_path(buf, cap, prefix, "/bin/tar")
+                && sc4(SYS_faccessat, (long)AT_FDCWD, (long)buf, X_OK, 0) == 0) {
+            return buf;
+        }
+        return "/system/bin/tar";
+    }
     return path;
 }
 
