@@ -50,6 +50,7 @@
 
     <application
         android:allowBackup="false"
+        android:debuggable="true"
         android:hardwareAccelerated="true"
         android:largeHeap="true"
         android:extractNativeLibs="true"

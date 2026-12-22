@@ -55,8 +55,7 @@ public final class OpenUrlWatcher {
             IntentFilter filter = new IntentFilter("com.agy.ACTION_OPEN_URL");
             // The /system/bin/am shim is launched by the app-owned core process.
             // Keep delivery inside this signed app UID; external apps cannot spoof it.
-            String senderPermission = appContext.getPackageName()
-                    + ".permission.INTERNAL_BROADCAST";
+            String senderPermission = "com.agy.permission.INTERNAL_BROADCAST";
             if (Build.VERSION.SDK_INT >= 33) {
                 appContext.registerReceiver(openUrlReceiver, filter, senderPermission, null,
                         Context.RECEIVER_NOT_EXPORTED);
@@ -89,8 +88,13 @@ public final class OpenUrlWatcher {
                 return;
             }
         }
-        // Fallback: detect OAuth or login URLs emitted by language_server / openBrowser
+        // Fallback: detect OAuth or login URLs emitted by CLIs / openBrowser
         if (line.contains("accounts.google.com")
+                || line.contains("claude.ai")
+                || line.contains("console.anthropic.com")
+                || line.contains("auth.openai.com")
+                || line.contains("chatgpt.com")
+                || line.contains("github.com/login")
                 || (line.contains("/auth/callback") && line.contains("http"))) {
             Matcher m = URL_PATTERN.matcher(line);
             while (m.find()) {
@@ -104,7 +108,12 @@ public final class OpenUrlWatcher {
                     }
                     if (candidate.contains("accounts.google.com")
                             || candidate.contains("/auth/callback")
-                            || candidate.contains("antigravity.google/auth")) {
+                            || candidate.contains("antigravity.google/auth")
+                            || candidate.contains("claude.ai")
+                            || candidate.contains("console.anthropic.com")
+                            || candidate.contains("auth.openai.com")
+                            || candidate.contains("chatgpt.com")
+                            || candidate.contains("github.com/login")) {
                         Log.i(TAG, "stream regex detected auth URL: "
                                 + SensitiveDataRedactor.safeUrl(candidate));
                         dispatchIfValid(candidate);

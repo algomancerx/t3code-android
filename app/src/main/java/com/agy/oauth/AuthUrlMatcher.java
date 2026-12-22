@@ -46,6 +46,17 @@ public final class AuthUrlMatcher {
                 && path.contains("/auth")) {
             return true;
         }
+        // Multi-agent OAuth / login domains (Claude, Codex, OpenCode, GitHub).
+        if (host.equals("claude.ai") || host.endsWith(".claude.ai")
+                || host.equals("console.anthropic.com") || host.endsWith(".console.anthropic.com")
+                || host.equals("auth.openai.com") || host.endsWith(".auth.openai.com")
+                || host.equals("chatgpt.com") || host.endsWith(".chatgpt.com")) {
+            return true;
+        }
+        if ((host.equals("github.com") || host.endsWith(".github.com"))
+                && path.startsWith("/login")) {
+            return true;
+        }
         return false;
     }
 }
