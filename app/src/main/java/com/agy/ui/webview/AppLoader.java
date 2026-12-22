@@ -1,7 +1,6 @@
 package com.agy.ui.webview;
 
 import android.content.Context;
-import android.webkit.CookieManager;
 import android.webkit.WebView;
 
 import com.agy.bridge.AndroidBridge;
@@ -25,10 +24,9 @@ public final class AppLoader {
         if (theme != null) {
             theme.applyToWebView(webView);
         }
-        String baseUrl = CoreUrl.baseUrl(port);
-        String cookies = CookieManager.getInstance().getCookie(baseUrl);
         String pairingUrl = CoreRuntimeState.pairingUrl;
-        if ((cookies == null || cookies.trim().isEmpty()) && pairingUrl != null && !pairingUrl.isEmpty()) {
+        if (pairingUrl != null && !pairingUrl.isEmpty()) {
+            CoreRuntimeState.pairingUrl = null;
             webView.loadUrl(pairingUrl);
         } else {
             webView.loadUrl(CoreUrl.startUrl(port));

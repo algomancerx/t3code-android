@@ -15,7 +15,7 @@ public final class WebSettingsFactory {
 
     public static final String DESKTOP_UA =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
-                    + "Chrome/130.0.0.0 Safari/537.36 Antigravity/" + RuntimeConfig.CORE_VERSION;
+                    + "Chrome/130.0.0.0 Safari/537.36 T3Code/" + RuntimeConfig.CORE_VERSION;
 
     private WebSettingsFactory() {
     }

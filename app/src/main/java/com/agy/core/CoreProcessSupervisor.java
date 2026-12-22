@@ -35,7 +35,7 @@ public final class CoreProcessSupervisor {
     private static final String TAG = "CoreProcessSupervisor";
     public static final String CORE_STATE_REL_PATH = "logs/core.state.json";
     private static final java.util.regex.Pattern PAIRING_URL_PATTERN =
-            java.util.regex.Pattern.compile("http://127\\.0\\.0\\.1:\\d+(?:/pair)?#token=[A-Za-z0-9._~-]+");
+            java.util.regex.Pattern.compile("http://127\\.0\\.0\\.1:\\d+(?:/pair|/)?#token=[^\\s\"'<>]+");
 
     private final Context appContext;
     private final RuntimeManager runtime;
@@ -209,7 +209,9 @@ public final class CoreProcessSupervisor {
             if (CoreReadyProbe.probeOnce(appContext, port)) {
                 // Give stdout streamer a brief moment to capture the #token= pairing URL
                 // emitted by `t3 serve --mode web` right as the listener binds.
-                for (int i = 0; i < 15 && CoreRuntimeState.pairingUrl == null && !stopping; i++) {
+                long pairDeadline = System.currentTimeMillis() + 10_000L;
+                while (CoreRuntimeState.pairingUrl == null && !stopping && ProcessUtils.isAlive(proc)
+                        && System.currentTimeMillis() < pairDeadline) {
                     ProcessUtils.sleep(50);
                 }
                 long readyAt = System.currentTimeMillis();

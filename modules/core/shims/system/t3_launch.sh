@@ -17,7 +17,7 @@ if [ $# -eq 0 ]; then
     exec "$T3_DIR/ld-linux-aarch64.so.1" \
         --library-path "$RUNTIME_DIR/lib:$T3_DIR/lib" \
         --preload "$PRELOAD" \
-        "$T3_DIR/t3" serve --host 127.0.0.1 --port "$T3_PORT" --no-browser --mode desktop
+        "$T3_DIR/t3" serve --host 127.0.0.1 --port "$T3_PORT" --no-browser --mode web
 else
     exec "$T3_DIR/ld-linux-aarch64.so.1" \
         --library-path "$RUNTIME_DIR/lib:$T3_DIR/lib" \
