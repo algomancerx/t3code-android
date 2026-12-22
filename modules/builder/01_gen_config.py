@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""
+01_gen_config.py - Generates BuildConfig.java, gen.xml, and dev-aware AndroidManifest.xml.
+"""
+import sys
+import os
+import html
+import shutil
+import re
+
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+PROJECT_ROOT = os.path.dirname(os.path.dirname(SCRIPT_DIR))
+
+
+def parse_env(path):
+    data = {}
+    if os.path.isfile(path):
+        with open(path, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, value = line.split("=", 1)
+                data[key.strip()] = value.strip().strip('"').strip("'")
+    return data
+
+
+def java_string(value):
+    escaped = str(value).replace("\\", "\\\\").replace('"', '\\"')
+    return '"' + escaped + '"'
+
+
+JAVA_KEYWORDS = {
+    "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char",
+    "class", "const", "continue", "default", "do", "double", "else", "enum",
+    "extends", "final", "finally", "float", "for", "goto", "if", "implements",
+    "import", "instanceof", "int", "interface", "long", "native", "new",
+    "package", "private", "protected", "public", "return", "short", "static",
+    "strictfp", "super", "switch", "synchronized", "this", "throw", "throws",
+    "transient", "try", "void", "volatile", "while", "true", "false", "null",
+}
+
+
+def validate_package_id(pkg_id):
+    parts = pkg_id.split(".")
+    if len(parts) < 2:
+        raise ValueError(f"Invalid Android package ID {pkg_id!r}: must have at least two dot-separated segments")
+    for seg in parts:
+        if not re.match(r"^[a-zA-Z][a-zA-Z0-9_]*$", seg) or seg in JAVA_KEYWORDS:
+            raise ValueError(f"Invalid Android package ID segment {seg!r} in {pkg_id!r}")
+    return pkg_id
+
+
+def validate_port(raw, label):
+    val = int(raw)
+    if val < 1024 or val > 65535:
+        raise ValueError(f"Invalid {label} {raw!r}: must be 1024..65535")
+    return str(val)
+
+
+def main():
+    build_dir = sys.argv[1] if len(sys.argv) > 1 else os.path.join(PROJECT_ROOT, "build")
+    env_file = os.path.join(PROJECT_ROOT, "config", "app.env")
+    env = parse_env(env_file)
+
+    is_dev = os.environ.get("DEV_MODE") == "1"
+
+    pkg_base = env.get("PKG", "com.agy")
+    app_id_release = env.get("APP_ID", pkg_base)
+    app_id_dev = env.get("APP_ID_DEV", env.get("PKG_DEV", f"{app_id_release}.dev"))
+    app_id = app_id_dev if is_dev else app_id_release
+    port = env.get("PORT_DEV", "45258") if is_dev else env.get("PORT", "45257")
+    port_dev = env.get("PORT_DEV", "45258")
+    gw_port = env.get("GATEWAY_PORT_DEV", "45261") if is_dev else env.get("GATEWAY_PORT", "45260")
+    core_version = env.get("CORE_VERSION", "0.1.17")
+    app_version_name = env.get("APP_VERSION_NAME", "0.1.17")
+    app_version_code = env.get("APP_VERSION_CODE", "1")
+    oauth_scheme = env.get("OAUTH_SCHEME", "t3code")
+    app_name = env.get("APP_NAME_DEV", "T3 Code Local Dev") if is_dev else env.get("APP_NAME", "T3 Code Local")
+    min_api = env.get("MIN_API", "24")
+    target_sdk = env.get("TARGET_SDK", "28")
+    is_debug = "true" if is_dev else "false"
+
+    pkg_override = os.environ.get("AGY_PKG_OVERRIDE", "").strip()
+    if pkg_override:
+        app_id = validate_package_id(pkg_override)
+    name_override = os.environ.get("AGY_APP_NAME_OVERRIDE", "").strip()
+    if name_override:
+        app_name = name_override
+    port_override = os.environ.get("AGY_PORT_OVERRIDE", "").strip()
+    if port_override:
+        port = validate_port(port_override, "AGY_PORT_OVERRIDE")
+    gw_port_override = os.environ.get("AGY_GATEWAY_PORT_OVERRIDE", "").strip()
+    if gw_port_override:
+        gw_port = validate_port(gw_port_override, "AGY_GATEWAY_PORT_OVERRIDE")
+
+    pkg_dir = os.path.join(build_dir, "gen", *pkg_base.split("."))
+    res_values_dir = os.path.join(build_dir, "res", "values")
+    os.makedirs(pkg_dir, exist_ok=True)
+    os.makedirs(res_values_dir, exist_ok=True)
+
+    # 1. BuildConfig.java (always in com.agy package for source compatibility)
+    build_config_path = os.path.join(pkg_dir, "BuildConfig.java")
+    with open(build_config_path, "w", encoding="utf-8") as f:
+        f.write("package %s;\n\n" % pkg_base)
+        f.write("public final class BuildConfig {\n")
+        f.write("    private BuildConfig() {}\n\n")
+        f.write("    public static final String APPLICATION_ID = %s;\n" % java_string(app_id))
+        f.write("    public static final int PORT = %s;\n" % port)
+        f.write("    public static final int PORT_DEV = %s;\n" % port_dev)
+        f.write("    public static final int GATEWAY_PORT = %s;\n" % gw_port)
+        f.write("    public static final String CORE_VERSION = %s;\n" % java_string(core_version))
+        f.write("    public static final String APP_VERSION_NAME = %s;\n" % java_string(app_version_name))
+        f.write("    public static final int APP_VERSION_CODE = %s;\n" % app_version_code)
+        f.write("    public static final String OAUTH_SCHEME = %s;\n" % java_string(oauth_scheme))
+        f.write("    public static final String APP_NAME = %s;\n" % java_string(app_name))
+        f.write("    public static final int MIN_API = %s;\n" % min_api)
+        f.write("    public static final int TARGET_SDK = %s;\n" % target_sdk)
+        f.write("    public static final boolean DEBUG = %s;\n" % is_debug)
+        f.write("}\n")
+
+    # 2. gen.xml
+    gen_xml_path = os.path.join(res_values_dir, "gen.xml")
+    with open(gen_xml_path, "w", encoding="utf-8") as f:
+        f.write('<?xml version="1.0" encoding="utf-8"?>\n')
+        f.write("<resources>\n")
+        f.write('    <string name="app_name">%s</string>\n' % html.escape(app_name, quote=True))
+        f.write('    <integer name="https_server_port">%s</integer>\n' % port)
+        f.write('    <integer name="gateway_port">%s</integer>\n' % gw_port)
+        f.write('    <string name="oauth_scheme">%s</string>\n' % html.escape(oauth_scheme, quote=True))
+        f.write("</resources>\n")
+
+    # 3. AndroidManifest.xml (dev-aware)
+    src_manifest = os.path.join(PROJECT_ROOT, "app", "src", "main", "AndroidManifest.xml")
+    target_manifest = os.path.join(build_dir, "AndroidManifest.xml")
+    with open(src_manifest, "r", encoding="utf-8") as f:
+        content = f.read()
+
+    content = content.replace('${applicationId}', app_id)
+    content = re.sub(r'android:versionName="[^"]+"', f'android:versionName="{app_version_name}"', content)
+    content = re.sub(r'android:versionCode="[^"]+"', f'android:versionCode="{app_version_code}"', content)
+
+    if app_id != pkg_base:
+        content = content.replace(f'package="{pkg_base}"', f'package="{app_id}"')
+        content = content.replace(
+            f'{pkg_base}.permission.INTERNAL_BROADCAST',
+            f'{app_id}.permission.INTERNAL_BROADCAST',
+        )
+        print(f"[*] Configured manifest: package={app_id}, name={app_name}, ports={port}/{gw_port}")
+
+    with open(target_manifest, "w", encoding="utf-8") as f:
+        f.write(content)
+
+    print(f"[OK] Generated BuildConfig.java -> {build_config_path}")
+    print(f"[OK] Generated gen.xml -> {gen_xml_path}")
+    print(f"[OK] Generated manifest -> {target_manifest}")
+
+
+if __name__ == "__main__":
+    main()

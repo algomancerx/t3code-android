@@ -1,0 +1,99 @@
+package com.agy.core;
+
+import android.util.Log;
+
+import com.agy.runtime.RuntimeManager;
+
+import java.io.File;
+import java.util.Map;
+
+/** Builds the environment for the glibc core child process. */
+public final class CoreEnvironment {
+
+    private static final String TAG = "CoreEnvironment";
+
+    private CoreEnvironment() {
+    }
+
+    public static void apply(RuntimeManager rm, ProcessBuilder pb) {
+        File files = rm.appContext().getFilesDir();
+        File bin = rm.getBinDir();
+        Map<String, String> env = pb.environment();
+        // HOME is the app files dir and never a temp dir; it is stable across
+        // builds so the core always finds $HOME/.gemini (token, config, chats).
+        env.put("HOME", files.getAbsolutePath());
+        env.put("TMPDIR", rm.appContext().getCacheDir().getAbsolutePath());
+        Log.i(TAG, "core env: HOME=" + files.getAbsolutePath()
+                + " appDataDir=" + rm.getAppDataDir().getAbsolutePath()
+                + " projectsDir=" + rm.getProjectsDir().getAbsolutePath()
+                + " TMPDIR=" + rm.appContext().getCacheDir().getAbsolutePath());
+        env.put("SSL_CERT_FILE", rm.getCertFile().getAbsolutePath());
+        File prefix = new File(files, com.agy.install.EnvPaths.PREFIX_DIR);
+        File prefixBin = new File(prefix, "bin");
+        String inheritedPath = env.get("PATH");
+        // Keep runtime/bin first so glibc language_server resolves Bionic tools
+        // (node, python3, git, ...) through their clean LD_LIBRARY_PATH bridges,
+        // followed by $PREFIX/bin so newly installed Termux binaries are always on PATH.
+        env.put("PATH", bin.getAbsolutePath()
+                + ":" + prefixBin.getAbsolutePath()
+                + (inheritedPath == null || inheritedPath.isEmpty() ? "" : ":" + inheritedPath));
+        // The core's PTY spawner uses $SHELL (or falls back to /bin/bash, which
+        // does not exist on Android). Prefer the runtime/bin/bash bridge so
+        // Bionic env vars and --noprofile --norc are applied (avoiding Termux's
+        // hardcoded /data/data/com.termux/files/usr/etc/profile error).
+        File runtimeBash = new File(bin, "bash");
+        File prefixBash = new File(prefix, com.agy.install.EnvPaths.BASH_REL);
+        if (runtimeBash.isFile() && runtimeBash.canExecute()) {
+            env.put("SHELL", runtimeBash.getAbsolutePath());
+        } else if (prefixBash.isFile() && prefixBash.canExecute()) {
+            env.put("SHELL", prefixBash.getAbsolutePath());
+        } else {
+            env.put("SHELL", "/system/bin/sh");
+        }
+        // PTY children need a terminal type, and the bootstrap prefix ships the
+        // terminfo database that resolves it.
+        env.put("TERM", "xterm-256color");
+        File terminfo = new File(prefix, "share/terminfo");
+        if (terminfo.isDirectory()) {
+            env.put("TERMINFO", terminfo.getAbsolutePath());
+        }
+        env.put("LANG", "C.UTF-8");
+        env.put("LC_ALL", "C.UTF-8");
+
+        // Pure-Go resolver keeps DNS independent of Android's missing /etc.
+        String godebug = env.get("GODEBUG");
+        env.put("GODEBUG", godebug == null || godebug.isEmpty()
+                ? "netdns=go" : godebug + ",netdns=go");
+        // Cap default GOMAXPROCS on 6-8+ core big.LITTLE SoCs so the Go scheduler
+        // avoids thrashing across slow efficiency cores unless explicitly overridden.
+        if (!env.containsKey("GOMAXPROCS")) {
+            int cpus = Runtime.getRuntime().availableProcessors();
+            if (cpus > 4) {
+                env.put("GOMAXPROCS", "4");
+            }
+        }
+        // Lock T3 Code server strictly to loopback and suppress desktop browser launch.
+        env.put("T3CODE_HOST", "127.0.0.1");
+        env.put("T3CODE_NO_BROWSER", "1");
+        // Configure browser and desktop environment so core OAuth/open tools find the browser
+        File xdgOpen = new File(bin, "xdg-open");
+        env.put("BROWSER", xdgOpen.getAbsolutePath());
+        env.put("DISPLAY", ":0");
+        env.put("WAYLAND_DISPLAY", "wayland-0");
+        env.put("XDG_CURRENT_DESKTOP", "X-Generic");
+        env.put("XDG_DATA_DIRS", rm.getRuntimeDir().getAbsolutePath());
+        env.put("XDG_DATA_HOME", new File(files, ".local/share").getAbsolutePath());
+        env.put("XDG_CONFIG_HOME", new File(files, ".config").getAbsolutePath());
+        env.put("PREFIX", prefix.getAbsolutePath());
+        env.put("AGY_GATEWAY_PORT", String.valueOf(com.agy.gateway.SystemGatewayServer.getActivePort()));
+        env.put("AGY_CORE_STATE_FILE", new File(files, CoreProcessSupervisor.CORE_STATE_REL_PATH).getAbsolutePath());
+        // The glibc loader resolves libraries via --library-path; keep bionic's out of the way.
+        env.remove("LD_LIBRARY_PATH");
+        // Do NOT export LD_PRELOAD into the process environment!
+        // liblse_compat.so is a GLIBC library; exporting it in env causes Bionic's
+        // dynamic linker to crash when executing /system/bin/sh (xdg-open, bridges, termux).
+        // RuntimeManager.coreCommand() already preloads it into language_server via the
+        // glibc loader's CLI argument: --preload <path>/liblse_compat.so.
+        env.remove("LD_PRELOAD");
+    }
+}

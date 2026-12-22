@@ -1,0 +1,190 @@
+package com.agy.runtime;
+
+import android.content.Context;
+import android.util.Log;
+
+import com.agy.install.EnvInstaller;
+import com.agy.util.AssetUnpacker;
+import com.agy.util.FileModeUtil;
+import com.agy.util.StartupPerf;
+
+import java.io.File;
+import java.io.IOException;
+
+/** Phase 1: extract + verify the core runtime and the web UI (fail-closed). */
+public final class CoreInstaller {
+
+    private static final String TAG = "CoreInstaller";
+
+    private CoreInstaller() {
+    }
+
+    public static void installCore(RuntimeManager rm) {
+        Context ctx = rm.appContext();
+        File runtimeDir = rm.getRuntimeDir();
+        String expectedHash = getAssetManifestHash(ctx);
+        boolean upToDate = isRuntimeUpToDate(rm, expectedHash);
+
+        if (!upToDate) {
+            Log.i(TAG, "extracting assets/runtime (first launch or runtime update)");
+            try {
+                wipe(rm, runtimeDir);
+                AssetUnpacker.unpackTree(ctx.getAssets(), RuntimePaths.RUNTIME_ASSET, runtimeDir);
+            } catch (IOException e) {
+                throw new IllegalStateException(
+                        "cannot unpack assets/runtime into " + runtimeDir
+                                + ": " + e.getMessage(), e);
+            }
+            FileModeUtil.recursiveSetReadableExecutable(rm.getBinDir());
+            FileModeUtil.recursiveSetReadableExecutable(rm.getLibDir());
+            FileModeUtil.recursiveSetReadableExecutable(rm.getT3Dir());
+            String manifestError = ManifestVerifier.verifyError(ctx, runtimeDir);
+            if (manifestError != null) {
+                throw new IllegalStateException(
+                        "runtime integrity check failed: " + manifestError);
+            }
+            writeMarker(rm.getRuntimeDir(), RuntimePaths.RUNTIME_MARKER, expectedHash);
+        } else {
+            Log.i(TAG, "runtime up to date (manifest hash matched); skipping extract");
+        }
+        if (!isWebExtracted(rm)) {
+            try {
+                AssetUnpacker.unpackTree(ctx.getAssets(), RuntimePaths.WEB_ASSET, rm.getWebDir());
+                writeMarker(rm.getWebDir(), RuntimePaths.WEB_MARKER);
+            } catch (IOException e) {
+                throw new IllegalStateException(
+                        "cannot unpack assets/web into " + rm.getWebDir()
+                                + ": " + e.getMessage(), e);
+            }
+        }
+        // Exec bits are set once at extraction (and on every generated bridge), so
+        // no recursive chmod is needed on a warm launch.
+        // On warm launches where etc/resolv.conf and etc/hosts already exist,
+        // refresh DNS config and register the network callback asynchronously so
+        // ConnectivityManager IPC + flash fsync don't block spawning language_server.
+        File etcDir = new File(ctx.getFilesDir(), "etc");
+        File resolvFile = new File(etcDir, "resolv.conf");
+        File hostsFile = new File(etcDir, "hosts");
+        if (resolvFile.isFile() && resolvFile.length() > 0 && hostsFile.isFile()) {
+            Thread netThread = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    rm.writeNetworkConfig();
+                    rm.startNetworkMonitor();
+                }
+            }, "NetworkConfigInit");
+            netThread.setDaemon(true);
+            netThread.start();
+        } else {
+            rm.writeNetworkConfig();
+            rm.startNetworkMonitor();
+        }
+        StartupPerf.mark("CoreInstaller.networkReady");
+        OnboardingSeeder.seed(ctx, rm.getAppDataDir(), rm.getProjectsDir());
+        StartupPerf.mark("CoreInstaller.onboardingDone");
+        if (EnvInstaller.isInstalled(ctx)) {
+            // ShellBridgeInstaller.install() ensures fallback shells and open-url
+            // shims when the marker is stale/missing without duplicating work on warm launch.
+            ShellBridgeInstaller.install(rm);
+        } else {
+            // Always ensure fallback shells and open-url shims exist immediately
+            // even before the bionic prefix is extracted.
+            ShellBridgeInstaller.installFallbackBridges(rm.getBinDir(), ctx);
+            ShellBridgeInstaller.installOpenUrlShims(rm.getBinDir(), ctx);
+        }
+    }
+
+    private static boolean isRuntimeUpToDate(RuntimeManager rm, String expectedHash) {
+        if (expectedHash == null || expectedHash.isEmpty()) {
+            return false;
+        }
+        File t3Dir = rm.getT3Dir();
+        File marker = new File(rm.getRuntimeDir(), RuntimePaths.RUNTIME_MARKER);
+        File core = new File(t3Dir, RuntimePaths.CORE_NAME);
+        File loader = new File(t3Dir, RuntimePaths.LOADER_NAME);
+        File androidCompat = new File(rm.getLibDir(), "libandroid_compat.so");
+        if (!marker.isFile() || !core.isFile() || !loader.isFile() || !androidCompat.isFile()) {
+            return false;
+        }
+        try {
+            String actual = com.agy.util.IoUtil.readAll(new java.io.FileInputStream(marker), "UTF-8").trim();
+            return expectedHash.equals(actual);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static String getAssetManifestHash(Context ctx) {
+        try (java.io.InputStream in = ctx.getAssets().open(RuntimePaths.MANIFEST_ASSET)) {
+            return com.agy.util.Sha256.of(in);
+        } catch (Exception e) {
+            Log.w(TAG, "cannot hash asset manifest: " + e.getMessage());
+            return "";
+        }
+    }
+
+    private static boolean isWebExtracted(RuntimeManager rm) {
+        File marker = new File(rm.getWebDir(), RuntimePaths.WEB_MARKER);
+        if (!marker.isFile() || !new File(rm.getWebDir(), "mobile_bridge.js").isFile()) {
+            return false;
+        }
+        try {
+            long lastUpdate = rm.appContext().getPackageManager()
+                    .getPackageInfo(rm.appContext().getPackageName(), 0).lastUpdateTime;
+            if (marker.lastModified() < lastUpdate) {
+                Log.i(TAG, "APK updated; refreshing assets/web");
+                return false;
+            }
+        } catch (Exception ignored) {
+        }
+        return true;
+    }
+
+    private static void writeMarker(File dir, String name) {
+        writeMarker(dir, name, "1");
+    }
+
+    private static void writeMarker(File dir, String name, String content) {
+        try {
+            com.agy.util.AtomicFileWriter.writeText(new File(dir, name), content + "\n");
+        } catch (Exception e) {
+            Log.w(TAG, "cannot write marker " + name + ": " + e.getMessage());
+        }
+    }
+
+    private static void wipe(RuntimeManager rm, File dir) throws IOException {
+        assertSafeToWipe(rm, dir);
+        if (!dir.exists()) {
+            return;
+        }
+        File[] children = dir.listFiles();
+        if (children != null) {
+            for (File child : children) {
+                wipe(rm, child);
+            }
+        }
+        if (!dir.delete()) {
+            throw new IOException("cannot delete " + dir);
+        }
+    }
+
+    /**
+     * Hard safety net: only regenerable state may be wiped. Refuses the app
+     * files dir itself, the {@code $HOME/.gemini} user data, any ancestor of it,
+     * and anything outside {@code getFilesDir()}.
+     */
+    private static void assertSafeToWipe(RuntimeManager rm, File dir) throws IOException {
+        File files = rm.appContext().getFilesDir();
+        String filesPath = files.getCanonicalPath();
+        String geminiPath = new File(files, RuntimePaths.GEMINI_DIR).getCanonicalPath();
+        String target = dir.getCanonicalPath();
+        if (!target.startsWith(filesPath + File.separator)) {
+            throw new IOException("refusing to wipe outside filesDir: " + dir);
+        }
+        if (target.equals(geminiPath)
+                || target.startsWith(geminiPath + File.separator)
+                || geminiPath.startsWith(target + File.separator)) {
+            throw new IOException("refusing to wipe user data under .gemini: " + dir);
+        }
+    }
+}

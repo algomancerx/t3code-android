@@ -1,0 +1,82 @@
+name: Sync T3 Code Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Upstream pingdotgg/t3code version (e.g. 0.1.17)"
+        required: true
+        default: "0.1.17"
+
+permissions:
+  contents: write
+
+jobs:
+  sync-t3:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download & verify t3-linux-arm64 ELF compatibility
+        run: |
+          VER="${{ inputs.version || '0.1.17' }}"
+          URL="https://github.com/pingdotgg/t3code/releases/download/v${VER}/t3-${VER}-linux-arm64.tar.gz"
+          curl -fL "$URL" -o /tmp/t3.tar.gz
+          ARCHIVE_SHA=$(sha256sum /tmp/t3.tar.gz | awk '{print $1}')
+
+          mkdir -p /tmp/t3_ext
+          tar -xzf /tmp/t3.tar.gz -C /tmp/t3_ext
+
+          # Verify all non-trimmed ELF binaries require GLIBC <= 2.39
+          python3 - <<'PYEOF'
+          import os, re, subprocess, sys
+          max_allowed = (2, 39)
+          trim_suffixes = (
+              "/libggml-vulkan.so",
+              "/musl_arm64/koffi.node",
+              "/@cursor/sdk-linux-arm64/bin/cursorsandbox",
+          )
+          for root, _, files in os.walk("/tmp/t3_ext"):
+              for fn in files:
+                  p = os.path.join(root, fn)
+                  if os.path.islink(p) or any(p.endswith(s) for s in trim_suffixes):
+                      continue
+                  with open(p, "rb") as f:
+                      if f.read(4) != b"\x7fELF":
+                          continue
+                  out = subprocess.check_output(["readelf", "-V", p], text=True, errors="ignore")
+                  for m in re.finditer(r"GLIBC_(\d+)\.(\d+)", out):
+                      ver = (int(m.group(1)), int(m.group(2)))
+                      if ver > max_allowed:
+                          print(f"[ERROR] {p} requires GLIBC_{ver[0]}.{ver[1]} > 2.39", file=sys.stderr)
+                          sys.exit(1)
+          print("[OK] All active ELF binaries satisfy GLIBC <= 2.39")
+          PYEOF
+
+          cat > modules/core/spec/version.env <<EOF
+          # Core Version & Environment Spec
+          CORE_VERSION=${VER}
+          TARGET_ARCH=aarch64
+          LOADER_NAME=ld-linux-aarch64.so.1
+          CORE_BIN_NAME=t3
+          EOF
+
+          cat > modules/core/spec/checksums.json <<EOF
+          {
+            "archive": {
+              "filename": "t3-${VER}-linux-arm64.tar.gz",
+              "sha256": "${ARCHIVE_SHA}"
+            }
+          }
+          EOF
+
+          sed -i "s/^CORE_VERSION=.*/CORE_VERSION=${VER}/" config/app.env
+          sed -i "s/^APP_VERSION_NAME=.*/APP_VERSION_NAME=${VER}/" config/app.env
+
+      - name: Commit & push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add modules/core/spec/version.env modules/core/spec/checksums.json config/app.env
+          git diff --cached --quiet || git commit -m "chore(core): sync t3code v${{ inputs.version || '0.1.17' }}"
+          git push
