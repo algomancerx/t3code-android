@@ -1,18 +1,16 @@
 name: Build and Release T3 Code Android APK
 
 on:
-  push:
-    tags:
-      - 'v*'
-    branches:
-      - main
-      - dev
   workflow_dispatch:
     inputs:
       tag_name:
         description: 'Release Tag (e.g. v0.1.17)'
         required: false
         default: 'v0.1.17'
+      publish_release:
+        description: 'Publish GitHub Release'
+        type: boolean
+        default: false
       draft:
         description: 'Create Draft Release'
         type: boolean
@@ -93,7 +91,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: inputs.publish_release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.tag_name || github.ref_name }}
