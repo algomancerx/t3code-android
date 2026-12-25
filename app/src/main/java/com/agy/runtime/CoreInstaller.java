@@ -11,7 +11,7 @@ import com.agy.util.StartupPerf;
 import java.io.File;
 import java.io.IOException;
 
-/** Phase 1: extract + verify the core runtime and the web UI (fail-closed). */
+/** Phase 1: extract + verify the Ubuntu rootfs (or legacy core runtime) and the web UI. */
 public final class CoreInstaller {
 
     private static final String TAG = "CoreInstaller";
@@ -20,6 +20,60 @@ public final class CoreInstaller {
     }
 
     public static void installCore(RuntimeManager rm) {
+        Context ctx = rm.appContext();
+        boolean rootfsMode = RootfsInstaller.hasBundledRootfs(ctx);
+
+        if (rootfsMode) {
+            RootfsInstaller.installRootfs(rm);
+        } else {
+            installLegacyCore(rm);
+        }
+
+        if (!isWebExtracted(rm)) {
+            try {
+                AssetUnpacker.unpackTree(ctx.getAssets(), RuntimePaths.WEB_ASSET, rm.getWebDir());
+                writeMarker(rm.getWebDir(), RuntimePaths.WEB_MARKER);
+            } catch (IOException e) {
+                throw new IllegalStateException(
+                        "cannot unpack assets/web into " + rm.getWebDir()
+                                + ": " + e.getMessage(), e);
+            }
+        }
+
+        File etcDir = rootfsMode
+                ? new File(rm.getRootfsDir(), "etc")
+                : new File(ctx.getFilesDir(), "etc");
+        File resolvFile = new File(etcDir, "resolv.conf");
+        File hostsFile = new File(etcDir, "hosts");
+        if (resolvFile.isFile() && resolvFile.length() > 0 && hostsFile.isFile()) {
+            Thread netThread = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    rm.writeNetworkConfig();
+                    rm.startNetworkMonitor();
+                }
+            }, "NetworkConfigInit");
+            netThread.setDaemon(true);
+            netThread.start();
+        } else {
+            rm.writeNetworkConfig();
+            rm.startNetworkMonitor();
+        }
+        StartupPerf.mark("CoreInstaller.networkReady");
+        OnboardingSeeder.seed(ctx, rm.getAppDataDir(), rm.getProjectsDir());
+        StartupPerf.mark("CoreInstaller.onboardingDone");
+
+        if (!rootfsMode) {
+            if (EnvInstaller.isInstalled(ctx)) {
+                ShellBridgeInstaller.install(rm);
+            } else {
+                ShellBridgeInstaller.installFallbackBridges(rm.getBinDir(), ctx);
+                ShellBridgeInstaller.installOpenUrlShims(rm.getBinDir(), ctx);
+            }
+        }
+    }
+
+    private static void installLegacyCore(RuntimeManager rm) {
         Context ctx = rm.appContext();
         File runtimeDir = rm.getRuntimeDir();
         String expectedHash = getAssetManifestHash(ctx);
@@ -46,51 +100,6 @@ public final class CoreInstaller {
             writeMarker(rm.getRuntimeDir(), RuntimePaths.RUNTIME_MARKER, expectedHash);
         } else {
             Log.i(TAG, "runtime up to date (manifest hash matched); skipping extract");
-        }
-        if (!isWebExtracted(rm)) {
-            try {
-                AssetUnpacker.unpackTree(ctx.getAssets(), RuntimePaths.WEB_ASSET, rm.getWebDir());
-                writeMarker(rm.getWebDir(), RuntimePaths.WEB_MARKER);
-            } catch (IOException e) {
-                throw new IllegalStateException(
-                        "cannot unpack assets/web into " + rm.getWebDir()
-                                + ": " + e.getMessage(), e);
-            }
-        }
-        // Exec bits are set once at extraction (and on every generated bridge), so
-        // no recursive chmod is needed on a warm launch.
-        // On warm launches where etc/resolv.conf and etc/hosts already exist,
-        // refresh DNS config and register the network callback asynchronously so
-        // ConnectivityManager IPC + flash fsync don't block spawning language_server.
-        File etcDir = new File(ctx.getFilesDir(), "etc");
-        File resolvFile = new File(etcDir, "resolv.conf");
-        File hostsFile = new File(etcDir, "hosts");
-        if (resolvFile.isFile() && resolvFile.length() > 0 && hostsFile.isFile()) {
-            Thread netThread = new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    rm.writeNetworkConfig();
-                    rm.startNetworkMonitor();
-                }
-            }, "NetworkConfigInit");
-            netThread.setDaemon(true);
-            netThread.start();
-        } else {
-            rm.writeNetworkConfig();
-            rm.startNetworkMonitor();
-        }
-        StartupPerf.mark("CoreInstaller.networkReady");
-        OnboardingSeeder.seed(ctx, rm.getAppDataDir(), rm.getProjectsDir());
-        StartupPerf.mark("CoreInstaller.onboardingDone");
-        if (EnvInstaller.isInstalled(ctx)) {
-            // ShellBridgeInstaller.install() ensures fallback shells and open-url
-            // shims when the marker is stale/missing without duplicating work on warm launch.
-            ShellBridgeInstaller.install(rm);
-        } else {
-            // Always ensure fallback shells and open-url shims exist immediately
-            // even before the bionic prefix is extracted.
-            ShellBridgeInstaller.installFallbackBridges(rm.getBinDir(), ctx);
-            ShellBridgeInstaller.installOpenUrlShims(rm.getBinDir(), ctx);
         }
     }
 
@@ -168,11 +177,6 @@ public final class CoreInstaller {
         }
     }
 
-    /**
-     * Hard safety net: only regenerable state may be wiped. Refuses the app
-     * files dir itself, the {@code $HOME/.gemini} user data, any ancestor of it,
-     * and anything outside {@code getFilesDir()}.
-     */
     private static void assertSafeToWipe(RuntimeManager rm, File dir) throws IOException {
         File files = rm.appContext().getFilesDir();
         String filesPath = files.getCanonicalPath();

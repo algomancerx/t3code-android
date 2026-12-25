@@ -1,0 +1,163 @@
+package com.agy.runtime;
+
+import android.content.Context;
+import android.system.Os;
+import android.util.Log;
+
+import com.agy.install.TextFileDetector;
+import com.agy.util.AtomicFileWriter;
+import com.agy.util.IoUtil;
+import com.agy.util.Sha256;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+
+/**
+ * Extracts and verifies the bundled Ubuntu 24.04 ARM64 rootfs
+ * ({@code assets/rootfs/rootfs-arm64-v8a.tar.gz}) into {@code filesDir/rootfs/}.
+ *
+ * Idempotent: skips extraction when {@code rootfs/.installed} matches the
+ * SHA-256 of {@code assets/rootfs/manifest.json} and {@code /opt/t3/t3} exists.
+ */
+public final class RootfsInstaller {
+
+    private static final String TAG = "RootfsInstaller";
+
+    private RootfsInstaller() {
+    }
+
+    /** Returns true when this APK bundles the Ubuntu rootfs assets. */
+    public static boolean hasBundledRootfs(Context ctx) {
+        try (InputStream ignored = ctx.getAssets().open(RuntimePaths.ROOTFS_MANIFEST_ASSET)) {
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    public static void installRootfs(RuntimeManager rm) {
+        Context ctx = rm.appContext();
+        File rootfsDir = rm.getRootfsDir();
+        String expectedHash = getAssetManifestHash(ctx);
+        boolean upToDate = isRootfsUpToDate(rootfsDir, expectedHash);
+
+        if (!upToDate) {
+            Log.i(TAG, "extracting Ubuntu ARM64 rootfs (first launch or runtime update)");
+            try {
+                wipeSafe(ctx, rootfsDir);
+                if (!rootfsDir.mkdirs() && !rootfsDir.isDirectory()) {
+                    throw new IOException("cannot create rootfs dir " + rootfsDir);
+                }
+                int count;
+                try (InputStream raw = ctx.getAssets().open(RuntimePaths.ROOTFS_ARCHIVE_ASSET)) {
+                    count = RootfsTarExtractor.untarGz(raw, rootfsDir);
+                }
+                Log.i(TAG, "extracted " + count + " rootfs entries into " + rootfsDir);
+            } catch (IOException e) {
+                throw new IllegalStateException(
+                        "cannot unpack " + RuntimePaths.ROOTFS_ARCHIVE_ASSET
+                                + " into " + rootfsDir + ": " + e.getMessage(), e);
+            }
+
+            File t3Bin = new File(rootfsDir, "opt/t3/t3");
+            if (!t3Bin.isFile()) {
+                throw new IllegalStateException("rootfs extraction incomplete: missing " + t3Bin);
+            }
+            t3Bin.setExecutable(true, false);
+
+            // Clear any prior tawcroot failure flag on a fresh rootfs update.
+            RootfsLauncher.clearTawcrootFailed(rootfsDir);
+            AtomicFileWriter.writeText(new File(rootfsDir, RuntimePaths.ROOTFS_MARKER), expectedHash + "\n");
+        } else {
+            Log.i(TAG, "Ubuntu rootfs up to date (manifest hash matched); skipping extract");
+        }
+
+        ensureRuntimeDirs(ctx, rootfsDir);
+    }
+
+    private static void ensureRuntimeDirs(Context ctx, File rootfsDir) {
+        File files = ctx.getFilesDir();
+        String[] rootfsRel = {
+                "tmp", "root", "root/.t3", "root/workspaces", "root/projects",
+                "etc", "var/lib/t3code/empty", "var/lib/t3code/shm"
+        };
+        for (String rel : rootfsRel) {
+            File d = new File(rootfsDir, rel);
+            if (!d.isDirectory()) {
+                d.mkdirs();
+            }
+        }
+        String[] hostRel = {"t3-home", "workspaces", "projects"};
+        for (String rel : hostRel) {
+            File d = new File(files, rel);
+            if (!d.isDirectory()) {
+                d.mkdirs();
+            }
+        }
+    }
+
+    private static boolean isRootfsUpToDate(File rootfsDir, String expectedHash) {
+        if (expectedHash == null || expectedHash.isEmpty()) {
+            return false;
+        }
+        File marker = new File(rootfsDir, RuntimePaths.ROOTFS_MARKER);
+        File t3Bin = new File(rootfsDir, "opt/t3/t3");
+        File ldLinux = new File(rootfsDir, "lib/ld-linux-aarch64.so.1");
+        File usrLdLinux = new File(rootfsDir, "usr/lib/ld-linux-aarch64.so.1");
+        if (!marker.isFile() || !t3Bin.isFile() || (!ldLinux.exists() && !usrLdLinux.exists())) {
+            return false;
+        }
+        try (FileInputStream in = new FileInputStream(marker)) {
+            String actual = IoUtil.readAll(in, "UTF-8").trim();
+            return expectedHash.equals(actual);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static String getAssetManifestHash(Context ctx) {
+        try (InputStream in = ctx.getAssets().open(RuntimePaths.ROOTFS_MANIFEST_ASSET)) {
+            return Sha256.of(in);
+        } catch (Exception e) {
+            Log.w(TAG, "cannot hash rootfs manifest: " + e.getMessage());
+            return "";
+        }
+    }
+
+    private static void wipeSafe(Context ctx, File dir) throws IOException {
+        File files = ctx.getFilesDir();
+        String filesPath = files.getCanonicalPath();
+        String target = dir.getCanonicalPath();
+        if (!target.startsWith(filesPath + File.separator)) {
+            throw new IOException("refusing to wipe outside filesDir: " + dir);
+        }
+        deleteRecursive(dir);
+    }
+
+    private static void deleteRecursive(File f) throws IOException {
+        if (TextFileDetector.isSymlink(f)) {
+            try {
+                Os.remove(f.getAbsolutePath());
+            } catch (Exception e) {
+                throw new IOException("cannot remove symlink " + f, e);
+            }
+            return;
+        }
+        if (!f.exists()) {
+            return;
+        }
+        if (f.isDirectory()) {
+            File[] children = f.listFiles();
+            if (children != null) {
+                for (File child : children) {
+                    deleteRecursive(child);
+                }
+            }
+        }
+        if (!f.delete()) {
+            throw new IOException("cannot delete " + f);
+        }
+    }
+}

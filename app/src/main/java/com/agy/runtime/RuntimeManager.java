@@ -10,11 +10,9 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Unpacks the bundled native runtime (assets/runtime) and web UI (assets/web)
- * into getFilesDir(), verifies the runtime manifest hashes (fail-closed), and
- * describes how to launch the patched core through the glibc loader.
- *
- * targetSdk 28 is required so the loader/core can be exec'd from the data dir.
+ * Unpacks the bundled Ubuntu ARM64 rootfs (or legacy runtime) and web UI into
+ * getFilesDir(), verifies integrity, and describes how to launch T3 Code via
+ * tawcroot (Phase 2), PRoot (Phase 1), or legacy glibc loader.
  */
 public final class RuntimeManager {
 
@@ -33,7 +31,6 @@ public final class RuntimeManager {
     private final String csrfToken;
     private final RuntimePaths paths;
     private final NetworkMonitorHolder network;
-    /** Guards against starting the background env install more than once. */
     private final AtomicBoolean envInstallStarted = new AtomicBoolean(false);
 
     public RuntimeManager(Context context) {
@@ -57,6 +54,15 @@ public final class RuntimeManager {
 
     public File getRuntimeDir() {
         return paths.getRuntimeDir();
+    }
+
+    public File getRootfsDir() {
+        return paths.getRootfsDir();
+    }
+
+    public boolean isRootfsMode() {
+        return new File(getRootfsDir(), "opt/t3/t3").isFile()
+                || RootfsInstaller.hasBundledRootfs(appContext);
     }
 
     public File getWebDir() {
@@ -91,26 +97,23 @@ public final class RuntimeManager {
         return paths.getProjectsDir();
     }
 
-    /**
-     * Phase 1: extract {@code assets/runtime} (the core + glibc) and the web UI,
-     * verify the runtime manifest sha256 (fail-closed), and prepare DNS/onboarding.
-     * Idempotent: a runtime whose marker is present and whose manifest still
-     * verifies is reused.
-     */
     public synchronized void installCore() {
         CoreInstaller.installCore(this);
     }
 
-    /**
-     * Phase 2: extract the bionic toolchain and regenerate {@code runtime/bin}
-     * bridges on a daemon thread, in parallel with core startup. Best-effort.
-     */
     public void installEnvInBackground() {
+        if (isRootfsMode()) {
+            return;
+        }
         EnvInstallScheduler.schedule(this, envInstallStarted);
     }
 
-    /** Loader + flags + env required to boot the T3 Code server. */
+    /** Command to boot the T3 Code server (tawcroot/PRoot Ubuntu rootfs or legacy glibc). */
     public String[] coreCommand() {
+        if (isRootfsMode()) {
+            return RootfsLauncher.buildCommand(this);
+        }
+
         File lib = getLibDir();
         File t3Dir = getT3Dir();
         File t3Lib = new File(t3Dir, "lib");
@@ -174,14 +177,13 @@ public final class RuntimeManager {
     }
 
     public void applyEnvironment(ProcessBuilder pb) {
+        if (isRootfsMode()) {
+            RootfsLauncher.applyHostEnvironment(this, pb);
+            return;
+        }
         CoreEnvironment.apply(this, pb);
     }
 
-    /**
-     * Returns true if {@code cpuInfo} reports at least one {@code Features} line
-     * and every reported core lists all instruction-set features emulated by
-     * {@code liblse_compat.so}.
-     */
     static boolean hasAllEmulatedCpuFeatures(String cpuInfo) {
         if (cpuInfo == null || cpuInfo.isEmpty()) {
             return false;
@@ -218,7 +220,6 @@ public final class RuntimeManager {
         return sawFeaturesLine;
     }
 
-    /** Fails closed (returns true) if CPU capabilities cannot be verified. */
     private static boolean shouldPreloadLseCompat() {
         try {
             File cpuInfoFile = new File("/proc/cpuinfo");
@@ -241,23 +242,14 @@ public final class RuntimeManager {
         }
     }
 
-    // ---- network config ---------------------------------------------------
-
-    /** Start watching the default network; on changes the DNS config is rewritten. */
     public void startNetworkMonitor() {
         network.start();
     }
 
-    /** Unregisters the process network callback when the core service stops. */
     public void stopNetworkMonitor() {
         network.unregister();
     }
 
-    /**
-     * Refresh DNS config in place. Rewriting resolv.conf is enough for a running
-     * core: it uses GODEBUG=netdns=go and re-reads the file, so the process is
-     * not restarted.
-     */
     public synchronized void refreshNetwork() {
         writeNetworkConfig();
         if (CoreRuntimeState.serverUrl != null) {

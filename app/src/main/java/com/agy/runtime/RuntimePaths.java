@@ -4,10 +4,15 @@ import android.content.Context;
 
 import java.io.File;
 
-/** Resolves the app-private runtime/web/user-state directories and asset names. */
+/** Resolves the app-private runtime/rootfs/web/user-state directories and asset names. */
 public final class RuntimePaths {
 
     public static final String RUNTIME_ASSET = "runtime";
+    public static final String ROOTFS_ASSET = "rootfs";
+    public static final String ROOTFS_ARCHIVE_ASSET = ROOTFS_ASSET + "/rootfs-arm64-v8a.tar.gz";
+    public static final String ROOTFS_MANIFEST_ASSET = ROOTFS_ASSET + "/manifest.json";
+    public static final String ROOTFS_MARKER = ".installed";
+
     public static final String WEB_ASSET = "web";
     public static final String MANIFEST_ASSET = RUNTIME_ASSET + "/manifest.json";
     public static final String SEED_ASSET = RUNTIME_ASSET + "/seed";
@@ -39,6 +44,10 @@ public final class RuntimePaths {
 
     public File getRuntimeDir() {
         return new File(appContext.getFilesDir(), RUNTIME_ASSET);
+    }
+
+    public File getRootfsDir() {
+        return new File(appContext.getFilesDir(), ROOTFS_ASSET);
     }
 
     public File getWebDir() {

@@ -14,7 +14,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 
-/** Installs (phase 1 + phase 2) then launches the patched core process. */
+/** Installs (phase 1 + phase 2) then launches the core process. */
 public final class CoreLauncher {
 
     private static final String TAG = "CoreLauncher";
@@ -22,7 +22,7 @@ public final class CoreLauncher {
     private CoreLauncher() {
     }
 
-    /** Terminate any leftover orphan core processes from previous sessions to prevent EADDRINUSE on fixed ports. */
+    /** Terminate any leftover orphan core / PRoot / tawcroot processes to prevent EADDRINUSE. */
     public static void killOrphanCoreProcesses() {
         int myPid = android.os.Process.myPid();
         File procDir = new File("/proc");
@@ -52,8 +52,19 @@ public final class CoreLauncher {
                 }
                 if (n > 0) {
                     String cmdline = new String(buf, 0, n);
-                    if (cmdline.contains("runtime/t3/t3") || cmdline.contains("language_server")) {
+                    boolean isProot = cmdline.contains("libproot.so");
+                    boolean isCore = isProot
+                            || cmdline.contains("libtawcroot.so")
+                            || cmdline.contains("/opt/t3/t3")
+                            || cmdline.contains("runtime/t3/t3")
+                            || cmdline.contains("language_server");
+                    if (isCore) {
                         Log.w(TAG, "Terminating orphan core process (PID " + pid + ")");
+                        // PRoot ignores SIGTERM; SIGQUIT cleanly reaps all tracees before SIGKILL.
+                        if (isProot) {
+                            android.os.Process.sendSignal(pid, android.os.Process.SIGNAL_QUIT);
+                            ProcessUtils.sleep(100);
+                        }
                         android.os.Process.sendSignal(pid, android.os.Process.SIGNAL_KILL);
                         killedAny = true;
                     }
@@ -80,23 +91,20 @@ public final class CoreLauncher {
 
     public static Process launch(RuntimeManager runtime, File filesDir) throws IOException {
         StartupPerf.mark("CoreLauncher.launchStart");
-        // Only scan every /proc/<pid>/cmdline when the fixed loopback port is already bound.
         if (isLoopbackPortOpen(runtime.getHttpsPort())) {
             killOrphanCoreProcesses();
         }
 
-        // Phase 1 only: extract + verify the core (fail-closed, throws on
-        // corruption) and return. Never wait on the ~90 MB bionic env here.
         runtime.installCore();
         StartupPerf.mark("CoreLauncher.installCoreDone");
-        // Phase 2: env toolchain + bridges on a daemon thread, deferred
-        // by 3500ms to avoid peak disk I/O throttling during startup.
-        new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                runtime.installEnvInBackground();
-            }
-        }, 3500);
+        if (!runtime.isRootfsMode()) {
+            new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    runtime.installEnvInBackground();
+                }
+            }, 3500);
+        }
         ProcessBuilder pb = new ProcessBuilder(runtime.coreCommand());
         pb.directory(filesDir);
         pb.redirectErrorStream(true);

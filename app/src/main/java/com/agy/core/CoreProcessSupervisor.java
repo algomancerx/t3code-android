@@ -6,6 +6,7 @@ import android.text.TextUtils;
 import android.util.Log;
 
 import com.agy.gateway.SystemGatewayServer;
+import com.agy.runtime.RootfsLauncher;
 import com.agy.runtime.RuntimeManager;
 import com.agy.util.CoreUrl;
 import com.agy.util.ErrorText;
@@ -26,9 +27,8 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * Supervises the core for its whole life. One pass = install, launch, wait for
- * ready, then block until exit. Intentional stops end the loop; an unexpected
- * exit is auto-restarted with exponential backoff up to MAX_RESTARTS, the
- * budget refilling after SUSTAINED_READY_MS of uptime.
+ * ready, then block until exit. If Phase 2 tawcroot fails to reach ready,
+ * marks it failed and immediately falls back to Phase 1 PRoot.
  */
 public final class CoreProcessSupervisor {
 
@@ -125,7 +125,17 @@ public final class CoreProcessSupervisor {
                     if (stopping) {
                         break;
                     }
-                    // Ready timeout / launch death is fatal: no blind auto-restart.
+                    // Automatic Phase 2 -> Phase 1 fallback: if tawcroot failed before ready,
+                    // mark it failed and retry immediately with PRoot.
+                    if (runtime.isRootfsMode() && RootfsLauncher.wasTawcrootUsed()) {
+                        Log.w(TAG, "tawcroot failed to start; marking failed and falling back to PRoot");
+                        CoreLogWriter.writeLine(log, "[t3code] tawcroot failed; falling back to PRoot");
+                        RootfsLauncher.markTawcrootFailed(runtime.getRootfsDir());
+                        destroy(proc);
+                        CoreLogWriter.closeQuietly(log);
+                        log = null;
+                        continue;
+                    }
                     if (CoreRuntimeState.lastError == null) {
                         CoreRuntimeState.lastError =
                                 "core did not become ready within " + CoreReadyProbe.READY_TIMEOUT_MS + "ms";
@@ -181,7 +191,6 @@ public final class CoreProcessSupervisor {
                 Log.e(TAG, "core start failed", e);
                 CoreRuntimeState.lastError = ErrorText.describe(e);
                 CoreLogWriter.writeLine(log, "core start failed: " + CoreRuntimeState.lastError);
-                // install/launch failure: fail-closed, user retries from the splash.
                 break;
             } finally {
                 CoreLogWriter.closeQuietly(log);
@@ -207,8 +216,6 @@ public final class CoreProcessSupervisor {
                 return false;
             }
             if (CoreReadyProbe.probeOnce(appContext, port)) {
-                // Give stdout streamer a brief moment to capture the #token= pairing URL
-                // emitted by `t3 serve --mode web` right as the listener binds.
                 long pairDeadline = System.currentTimeMillis() + 10_000L;
                 while (CoreRuntimeState.pairingUrl == null && !stopping && ProcessUtils.isAlive(proc)
                         && System.currentTimeMillis() < pairDeadline) {
@@ -265,7 +272,6 @@ public final class CoreProcessSupervisor {
         }
     }
 
-    /** Atomically writes {@code files/logs/core.state.json} with strict 0600 permissions. */
     static void writeCoreStateFile(File filesDir, int httpsPort, String csrfToken,
                                    int gatewayPort, long pid, long readyAtMs) {
         if (filesDir == null) {
@@ -322,7 +328,6 @@ public final class CoreProcessSupervisor {
         }
     }
 
-    /** Removes {@code files/logs/core.state.json} when the core is stopped or crashed. */
     public static void clearCoreStateFile(File filesDir) {
         if (filesDir == null) {
             return;

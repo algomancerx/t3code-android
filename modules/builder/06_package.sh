@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 06_package.sh - Packages Android resources, assets, and classes.dex into unaligned.apk.
+# 06_package.sh - Packages Android resources, assets, native libs, and classes.dex into unaligned.apk.
 set -euo pipefail
 
 export ANDROID_DATA="${ANDROID_DATA:-/data}"
@@ -25,7 +25,7 @@ aapt package -f \
     -I "$ANDROID_JAR" \
     -F "$UNALIGNED_APK"
 
-echo "[*] [06_package] Injecting classes.dex and assets into APK..."
+echo "[*] [06_package] Injecting classes.dex, assets, and native libs into APK..."
 python3 - "$UNALIGNED_APK" "$DEX_FILE" "$STAGE_ASSETS" <<'PY'
 import sys, zipfile, os
 
@@ -35,15 +35,23 @@ assets_dir = sys.argv[3]
 
 with zipfile.ZipFile(apk_path, "a", compression=zipfile.ZIP_DEFLATED) as z:
     z.write(dex_path, "classes.dex")
+    staging_parent = os.path.dirname(assets_dir)
     if os.path.isdir(assets_dir):
-        staging_parent = os.path.dirname(assets_dir)
         for root, dirs, files in os.walk(assets_dir):
             for f in files:
                 full = os.path.join(root, f)
                 rel = os.path.relpath(full, staging_parent)
                 # Avoid recompressing already-compressed archives
-                comp = zipfile.ZIP_STORED if f.endswith(('.gz', '.tgz', '.zip', '.png', '.jpg')) else zipfile.ZIP_DEFLATED
+                comp = zipfile.ZIP_STORED if f.endswith(('.gz', '.tgz', '.xz', '.zip', '.png', '.jpg')) else zipfile.ZIP_DEFLATED
                 z.write(full, rel, compress_type=comp)
+    lib_dir = os.path.join(staging_parent, "lib")
+    if os.path.isdir(lib_dir):
+        for root, dirs, files in os.walk(lib_dir):
+            for f in sorted(files):
+                full = os.path.join(root, f)
+                rel = os.path.relpath(full, staging_parent)
+                # Store native .so uncompressed so Android extracts/mmaps cleanly
+                z.write(full, rel, compress_type=zipfile.ZIP_STORED)
 PY
 
 echo "[OK] [06_package] Created $(stat -c%s "$UNALIGNED_APK") bytes unaligned.apk"
