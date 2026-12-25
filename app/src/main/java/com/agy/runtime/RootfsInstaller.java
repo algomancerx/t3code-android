@@ -14,6 +14,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.UUID;
 
 /**
  * Extracts and verifies the bundled Ubuntu 24.04 ARM64 rootfs
@@ -105,7 +106,7 @@ public final class RootfsInstaller {
         File files = ctx.getFilesDir();
         String[] rootfsRel = {
                 "tmp", "root", "root/.t3", "root/workspaces", "root/projects",
-                "etc", "var/lib/t3code/empty", "var/lib/t3code/shm"
+                "etc", "var/lib/dbus", "var/lib/t3code/empty", "var/lib/t3code/shm"
         };
         for (String rel : rootfsRel) {
             File d = new File(rootfsDir, rel);
@@ -119,6 +120,33 @@ public final class RootfsInstaller {
             if (!d.isDirectory()) {
                 d.mkdirs();
             }
+        }
+        ensureMachineId(files, rootfsDir);
+    }
+
+    private static void ensureMachineId(File filesDir, File rootfsDir) {
+        try {
+            File persisted = new File(filesDir, "machine-id");
+            String id = "";
+            if (persisted.isFile()) {
+                try (FileInputStream in = new FileInputStream(persisted)) {
+                    id = IoUtil.readAll(in, "UTF-8").trim();
+                }
+            }
+            if (id.length() != 32) {
+                id = UUID.randomUUID().toString().replace("-", "");
+                AtomicFileWriter.writeText(persisted, id + "\n");
+            }
+            File etcId = new File(rootfsDir, "etc/machine-id");
+            if (!etcId.isFile() || etcId.length() < 32) {
+                AtomicFileWriter.writeText(etcId, id + "\n");
+            }
+            File dbusId = new File(rootfsDir, "var/lib/dbus/machine-id");
+            if (!dbusId.isFile() || dbusId.length() < 32) {
+                AtomicFileWriter.writeText(dbusId, id + "\n");
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "cannot write /etc/machine-id: " + e.getMessage());
         }
     }
 

@@ -96,29 +96,140 @@
   function signalReady() {
     checkPairingPrompt();
     pinEmptyComposerToBottom();
+    injectProviderInstallButtons();
     if (bridge && typeof bridge.onUiReady === 'function') {
-      try { bridge.onUiReady(token); } catch (_) {}
+      try { bridge.onUiReady(getBridgeToken()); } catch (_) {}
     }
   }
 
-  // 2c. On-demand 1-tap Provider CLI Installer (Codex, Claude, Gemini, OpenCode, Pi)
+  function getBridgeToken() {
+    return window.__AG_NATIVE_BRIDGE_TOKEN__ || token || '';
+  }
+
+  // 2c. On-demand 1-tap Provider CLI Installer (Codex, Claude, Gemini, OpenCode, Pi, Agy)
+  // Uses quote-agnostic regexes because T3 Code renders CLI names in backticks (`codex`, `claude`)
+  // and also shows "Install and manage <Provider>." -> "Not installed." in Setup -> Runtime.
   var PROVIDER_MATCHERS = [
-    { id: 'codex', label: 'Install Codex CLI', needle: "Could not start Codex CLI ('codex')" },
-    { id: 'claude', label: 'Install Claude CLI', needle: "Claude Agent CLI ('claude') was not found on PATH" },
-    { id: 'gemini', label: 'Install Gemini CLI', needle: "Gemini CLI ('gemini') was not found on PATH" },
-    { id: 'opencode', label: 'Install OpenCode CLI', needle: "OpenCode CLI ('opencode') was not found on PATH" }
+    {
+      id: 'codex',
+      label: 'Install Codex CLI',
+      statusRe: /could not start codex cli|codex cli[^\n]{0,30}not found/i,
+      runtimeRe: /install and manage codex\.?/i
+    },
+    {
+      id: 'claude',
+      label: 'Install Claude CLI',
+      statusRe: /claude agent cli[^\n]{0,30}not found|could not start claude/i,
+      runtimeRe: /install and manage claude\.?/i
+    },
+    {
+      id: 'gemini',
+      label: 'Install Gemini CLI',
+      statusRe: /gemini cli[^\n]{0,30}not found|could not start gemini/i,
+      runtimeRe: /install and manage gemini\.?/i
+    },
+    {
+      id: 'opencode',
+      label: 'Install OpenCode CLI',
+      statusRe: /opencode cli[^\n]{0,30}not found|could not start opencode/i,
+      runtimeRe: /install and manage opencode\.?/i
+    }
   ];
 
   function refreshProvidersList() {
     var btns = document.querySelectorAll('button');
     for (var i = 0; i < btns.length; i++) {
       var b = btns[i];
-      var aria = (b.getAttribute('aria-label') || b.getAttribute('title') || '').toLowerCase();
+      var aria = (b.getAttribute('aria-label') || b.getAttribute('title') || b.textContent || '').toLowerCase();
       if (aria.indexOf('refresh') !== -1) {
         try { b.click(); } catch (_) {}
         return;
       }
     }
+    try { window.location.reload(); } catch (_) {}
+  }
+
+  function createInstallWidget(spec) {
+    var wrap = document.createElement('div');
+    wrap.setAttribute('data-t3-install-provider', spec.id);
+    wrap.style.cssText = 'margin-top:10px;margin-bottom:4px;display:flex;flex-direction:column;gap:6px;';
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = spec.label;
+    btn.style.cssText = 'padding:10px 14px;border-radius:8px;border:1px solid rgba(96,165,250,0.45);background:#2563eb;color:#ffffff;font-size:13px;font-weight:600;cursor:pointer;text-align:center;width:100%;';
+    var statusEl = document.createElement('div');
+    statusEl.style.cssText = 'font-size:12px;color:#9ca3af;word-break:break-word;display:none;line-height:1.35;';
+    var timer = null;
+
+    function applyState(st) {
+      if (!st) return;
+      if (st.line) {
+        statusEl.style.display = 'block';
+        statusEl.textContent = st.line;
+      }
+      if (st.state === 'installing') {
+        btn.disabled = true;
+        btn.style.opacity = '0.75';
+        btn.textContent = 'Installing ' + spec.id + '...';
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(poll, 1200);
+      } else if (st.state === 'done') {
+        btn.disabled = false;
+        btn.style.opacity = '1';
+        btn.style.background = '#059669';
+        btn.textContent = 'Installed \u2713 (Refreshing...)';
+        statusEl.style.color = '#34d399';
+        setTimeout(refreshProvidersList, 700);
+      } else if (st.state === 'error') {
+        btn.disabled = false;
+        btn.style.opacity = '1';
+        btn.style.background = '#dc2626';
+        btn.textContent = 'Retry ' + spec.label;
+        statusEl.style.color = '#f87171';
+      }
+    }
+
+    function poll() {
+      try {
+        var raw = bridge.getProviderInstallStatus(getBridgeToken(), spec.id);
+        applyState(JSON.parse(raw || '{}'));
+      } catch (_) {}
+    }
+
+    // Hydrate active install state if user navigated away and came back
+    try {
+      var cur = JSON.parse(bridge.getProviderInstallStatus(getBridgeToken(), spec.id) || '{}');
+      if (cur.state === 'installing' || cur.state === 'error') {
+        applyState(cur);
+      }
+    } catch (_) {}
+
+    btn.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (timer) clearTimeout(timer);
+      btn.disabled = true;
+      btn.style.opacity = '0.75';
+      btn.style.background = '#2563eb';
+      btn.textContent = 'Installing ' + spec.id + '...';
+      statusEl.style.display = 'block';
+      statusEl.style.color = '#9ca3af';
+      statusEl.textContent = 'Starting npm install inside Ubuntu rootfs...';
+      try {
+        var res = JSON.parse(bridge.installProvider(getBridgeToken(), spec.id) || '{}');
+        applyState(res);
+      } catch (e) {
+        btn.disabled = false;
+        btn.style.opacity = '1';
+        statusEl.style.color = '#f87171';
+        statusEl.textContent = 'Bridge call failed: ' + (e && e.message ? e.message : e);
+      }
+      if (!timer) timer = setTimeout(poll, 1000);
+    });
+
+    wrap.appendChild(btn);
+    wrap.appendChild(statusEl);
+    return wrap;
   }
 
   function injectProviderInstallButtons() {
@@ -126,65 +237,25 @@
     var candidates = document.querySelectorAll('p, div, span');
     for (var i = 0; i < candidates.length; i++) {
       var el = candidates[i];
-      if (el.childElementCount > 2) continue;
-      var txt = el.textContent || '';
-      if (!txt || txt.length > 320) continue;
+      if (el.childElementCount > 4) continue;
+      if (el.closest && el.closest('[data-t3-install-provider]')) continue;
+      var txt = (el.textContent || '').trim();
+      if (!txt || txt.length > 360) continue;
       for (var m = 0; m < PROVIDER_MATCHERS.length; m++) {
         var pm = PROVIDER_MATCHERS[m];
-        if (txt.indexOf(pm.needle) === -1) continue;
+        var matchedStatus = pm.statusRe.test(txt);
+        var matchedRuntime = !matchedStatus && pm.runtimeRe.test(txt);
+        if (!matchedStatus && !matchedRuntime) continue;
+        // Skip compact provider-list summary rows at the top (which truncate with "...")
+        if (matchedStatus && el.closest && el.closest('button')) continue;
         var host = el.parentElement || el;
+        if (matchedRuntime) {
+          var hostText = (host.textContent || '');
+          if (!/not installed/i.test(hostText)) continue;
+        }
         if (host.querySelector('[data-t3-install-provider="' + pm.id + '"]')) continue;
-        var wrap = document.createElement('div');
-        wrap.setAttribute('data-t3-install-provider', pm.id);
-        wrap.style.cssText = 'margin-top:10px;display:flex;flex-direction:column;gap:6px;';
-        var btn = document.createElement('button');
-        btn.type = 'button';
-        btn.textContent = pm.label;
-        btn.style.cssText = 'padding:8px 14px;border-radius:8px;border:1px solid rgba(255,255,255,0.18);background:#1f2937;color:#f9fafb;font-size:13px;font-weight:500;cursor:pointer;text-align:center;';
-        var statusEl = document.createElement('div');
-        statusEl.style.cssText = 'font-size:11px;color:#9ca3af;word-break:break-word;display:none;';
-        (function (spec, button, stNode) {
-          var timer = null;
-          function poll() {
-            try {
-              var raw = bridge.getProviderInstallStatus(token, spec.id);
-              var st = JSON.parse(raw || '{}');
-              if (st.line) {
-                stNode.style.display = 'block';
-                stNode.textContent = st.line;
-              }
-              if (st.state === 'installing') {
-                button.disabled = true;
-                button.textContent = 'Installing ' + spec.id + '...';
-                timer = setTimeout(poll, 1200);
-              } else if (st.state === 'done') {
-                button.disabled = false;
-                button.textContent = 'Installed ✓ (Refreshing...)';
-                stNode.style.color = '#34d399';
-                setTimeout(refreshProvidersList, 600);
-              } else if (st.state === 'error') {
-                button.disabled = false;
-                button.textContent = 'Retry ' + spec.label;
-                stNode.style.color = '#f87171';
-              }
-            } catch (_) {}
-          }
-          button.addEventListener('click', function (ev) {
-            ev.preventDefault();
-            ev.stopPropagation();
-            if (timer) clearTimeout(timer);
-            button.disabled = true;
-            button.textContent = 'Installing ' + spec.id + '...';
-            stNode.style.display = 'block';
-            stNode.style.color = '#9ca3af';
-            stNode.textContent = 'Starting npm install inside Ubuntu rootfs...';
-            try { bridge.installProvider(token, spec.id); } catch (_) {}
-            timer = setTimeout(poll, 1000);
-          });
-        })(pm, btn, statusEl);
-        wrap.appendChild(btn);
-        wrap.appendChild(statusEl);
-        host.appendChild(wrap);
+        if (host.parentElement && host.parentElement.querySelector('[data-t3-install-provider="' + pm.id + '"]')) continue;
+        host.appendChild(createInstallWidget(pm));
       }
     }
   }
@@ -196,6 +267,11 @@
     injectProviderInstallButtons();
   });
   uiObs.observe(document.documentElement, { childList: true, subtree: true });
+  setInterval(function () {
+    if (document.visibilityState !== 'hidden') {
+      injectProviderInstallButtons();
+    }
+  }, 1500);
 
   var root = document.getElementById('root');
   if (root && root.childElementCount > 0) {

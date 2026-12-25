@@ -218,6 +218,7 @@ public final class RootfsLauncher {
         cmd.add("NPM_CONFIG_PREFIX=/usr/local");
         cmd.add("NPM_CONFIG_CACHE=/root/.npm");
         cmd.add("AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1");
+        cmd.add("AGY_ACP_FORCE_FILE_STORAGE=1");
         cmd.add("AGY_GATEWAY_PORT=" + SystemGatewayServer.getActivePort());
         cmd.add("AGY_CORE_STATE_FILE=" + new File(files, CoreProcessSupervisor.CORE_STATE_REL_PATH).getAbsolutePath());
 
