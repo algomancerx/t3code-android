@@ -8,72 +8,133 @@
   }
   var token = window.__AG_NATIVE_BRIDGE_TOKEN__ || '';
 
-  // 1. Mobile CSS polish (IME inset var, narrow-viewport ergonomics, touch targets)
+  // 1. Mobile CSS polish (IME inset var, bottom-docked composer, 4/8px spacing rhythm)
   if (!document.getElementById('t3-mobile-polish')) {
     var style = document.createElement('style');
     style.id = 't3-mobile-polish';
     style.textContent = [
       ':root { --android-ime-height: 0px; }',
-      'html, body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }',
+      'html, body { overscroll-behavior: none; overflow-x: hidden; -webkit-tap-highlight-color: transparent; }',
+      'time, [data-slot="badge"], .tabular-nums { font-variant-numeric: tabular-nums; }',
       '@media (max-width: 767px) {',
-      '  button, [role="button"], a { min-height: 36px; }',
-      '  input, textarea, [contenteditable="true"] { font-size: 16px !important; }',
+      '  /* Consistent 16px (2x8px) mobile horizontal gutter across header, timeline & composer */',
+      '  :root {',
+      '    --workspace-gutter: 1rem;',
+      '    --workspace-titlebar-control-gap: 0.5rem;',
+      '  }',
+      '  .chat-composer-lane {',
+      '    padding-inline-start: calc(env(safe-area-inset-left, 0px) + 1rem + var(--chat-lane-inset-start, 0px)) !important;',
+      '    padding-inline-end: calc(env(safe-area-inset-right, 0px) + 1rem + var(--chat-lane-inset-end, 0px)) !important;',
+      '    padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)) !important;',
+      '  }',
+      '  [data-chat-canvas] .messages-timeline-scroll {',
+      '    padding-inline-start: calc(1rem + var(--chat-lane-inset-start, 0px) - var(--chat-timeline-gutter, 0px)) !important;',
+      '    padding-inline-end: calc(1rem + var(--chat-lane-inset-end, 0px) - var(--chat-timeline-gutter, 0px)) !important;',
+      '  }',
+      '  /* Bottom-dock the empty-thread / main-screen composer (removes T3 Code ::before 50% vertical spacer) */',
+      '  [data-chat-composer-overlay="true"] {',
+      '    justify-content: flex-end !important;',
+      '  }',
+      '  [data-chat-composer-overlay="true"]::before {',
+      '    display: none !important;',
+      '    content: none !important;',
+      '    flex-basis: 0px !important;',
+      '    height: 0px !important;',
+      '  }',
+      '  /* Keep draft hero headline cleanly spaced above bottom composer; hide when keyboard opens */',
+      '  [data-chat-composer-stack="true"] > .bottom-full > div {',
+      '    padding-bottom: 16px !important;',
+      '  }',
+      '  html[data-t3-ime-open="1"] [data-chat-composer-stack="true"] > .bottom-full {',
+      '    opacity: 0 !important;',
+      '    pointer-events: none !important;',
+      '    transition: opacity 150ms ease !important;',
+      '  }',
+      '  /* Comfortable readable prompt text without distorting compact settings/search inputs */',
+      '  .composer-tiptap.ProseMirror {',
+      '    font-size: 15px !important;',
+      '    line-height: 1.45 !important;',
+      '  }',
+      '  /* Preserve compact switch geometry & crisp icon alignment everywhere */',
+      '  [role="switch"] { min-height: 0 !important; flex-shrink: 0; }',
       '  /* Native two-level mobile Settings UI (replaces cramped left icon rail) */',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="detail"] [data-t3-settings-rail="1"] { display: none !important; }',
-      '  [data-t3-settings-shell="1"][data-t3-settings-view="detail"] [data-t3-settings-main="1"] { width: 100% !important; max-width: 100% !important; flex: 1 1 100% !important; min-width: 0 !important; }',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="detail"] [data-t3-settings-main="1"] {',
+      '    width: 100% !important; max-width: 100% !important;',
+      '    flex: 1 1 100% !important; min-width: 0 !important;',
+      '    overflow-x: hidden !important;',
+      '  }',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-main="1"] { display: none !important; }',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] {',
       '    width: 100% !important; max-width: 100% !important; min-width: 100% !important;',
       '    flex: 1 1 100% !important; border-right: none !important;',
-      '    padding: 0 0 24px 0 !important; overflow-y: auto !important;',
+      '    padding: 0 0 calc(24px + env(safe-area-inset-bottom, 0px)) 0 !important;',
+      '    overflow-y: auto !important; overflow-x: hidden !important;',
       '    display: flex !important; flex-direction: column !important; align-items: stretch !important;',
       '  }',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] button,',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] [role="tab"],',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] a {',
       '    width: 100% !important; min-height: 52px !important; height: auto !important;',
-      '    padding: 12px 18px !important; margin: 0 !important; border-radius: 0 !important;',
+      '    padding: 12px 16px !important; margin: 0 !important; border-radius: 0 !important;',
       '    display: flex !important; flex-direction: row !important; align-items: center !important;',
-      '    justify-content: flex-start !important; gap: 14px !important;',
+      '    justify-content: flex-start !important; gap: 12px !important;',
       '    border-bottom: 1px solid rgba(255,255,255,0.06) !important; text-align: left !important;',
-      '    box-sizing: border-box !important;',
+      '    box-sizing: border-box !important; transition: background-color 140ms ease !important;',
+      '  }',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] svg {',
+      '    width: 18px !important; height: 18px !important; flex-shrink: 0 !important;',
       '  }',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] .sr-only { display: none !important; }',
       '  .t3-mob-settings-menu-hdr {',
       '    position: sticky; top: 0; z-index: 10; display: flex; align-items: center;',
-      '    justify-content: space-between; padding: 14px 18px;',
-      '    background: #0a0a0a; border-bottom: 1px solid rgba(255,255,255,0.09);',
-      '    font-size: 18px; font-weight: 600; color: #f9fafb;',
+      '    justify-content: space-between; min-height: 52px; padding: 12px 16px;',
+      '    background: var(--background, #0a0a0a); border-bottom: 1px solid rgba(255,255,255,0.08);',
+      '    font-size: 17px; font-weight: 600; letter-spacing: -0.01em; color: var(--foreground, #f9fafb);',
+      '    box-sizing: border-box;',
       '  }',
       '  .t3-mob-settings-close {',
       '    width: 36px !important; min-height: 36px !important; height: 36px !important;',
-      '    padding: 0 !important; border: none !important; background: transparent !important;',
-      '    color: #9ca3af !important; font-size: 20px !important; line-height: 1 !important;',
+      '    padding: 0 !important; border: none !important; border-radius: 8px !important;',
+      '    background: transparent !important; color: #9ca3af !important;',
+      '    font-size: 18px !important; line-height: 1 !important;',
       '    display: inline-flex !important; align-items: center !important; justify-content: center !important;',
-      '    cursor: pointer !important;',
+      '    cursor: pointer !important; transition: background-color 140ms ease !important;',
       '  }',
-      '  .t3-mob-settings-label { flex: 1 1 auto; font-size: 15px; font-weight: 500; color: #f3f4f6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
-      '  .t3-mob-settings-chev { color: #6b7280; font-size: 18px; line-height: 1; margin-left: auto; }',
+      '  .t3-mob-settings-label { flex: 1 1 auto; font-size: 15px; font-weight: 500; color: var(--foreground, #f3f4f6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+      '  .t3-mob-settings-chev { color: #6b7280; font-size: 18px; line-height: 1; margin-left: auto; flex-shrink: 0; }',
       '  .t3-mob-settings-back {',
-      '    display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px 4px 4px;',
-      '    margin-right: 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.12);',
-      '    background: rgba(255,255,255,0.06); color: #f3f4f6; font-size: 13px; font-weight: 500;',
+      '    display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px 4px 6px;',
+      '    margin-right: 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.12);',
+      '    background: rgba(255,255,255,0.06); color: var(--foreground, #f3f4f6);',
+      '    font-size: 13px; font-weight: 500; line-height: 1.2;',
       '    cursor: pointer; min-height: 32px !important; flex-shrink: 0;',
+      '    transition: background-color 140ms ease;',
       '  }',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] .t3-mob-settings-back { display: none !important; }',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="detail"] .t3-mob-settings-menu-hdr,',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="detail"] .t3-mob-settings-label,',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="detail"] .t3-mob-settings-chev { display: none !important; }',
+      '  /* Settings detail spacing polish: prevent desktop right-aligned button indents & cramped padding */',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="detail"] [data-t3-settings-main="1"] input,',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="detail"] [data-t3-settings-main="1"] select,',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="detail"] [data-t3-settings-main="1"] textarea {',
+      '    max-width: 100% !important; box-sizing: border-box !important;',
+      '  }',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="detail"] [data-t3-settings-main="1"] [data-t3-mob-full-btn="1"] {',
+      '    width: 100% !important; margin-left: 0 !important; margin-right: 0 !important;',
+      '  }',
       '}'
     ].join('\n');
     (document.head || document.documentElement).appendChild(style);
   }
 
-  // Sync visualViewport resize (soft keyboard) to --android-ime-height
+  // Sync visualViewport resize (soft keyboard) to --android-ime-height & data-t3-ime-open
   if (window.visualViewport) {
     var syncViewport = function () {
       var ime = Math.max(0, window.innerHeight - window.visualViewport.height);
       document.documentElement.style.setProperty('--android-ime-height', ime + 'px');
+      document.documentElement.setAttribute('data-t3-ime-open', ime > 80 ? '1' : '0');
     };
     window.visualViewport.addEventListener('resize', syncViewport);
     syncViewport();
@@ -97,22 +158,31 @@
     }
   }
 
-  // 2b. Mobile UX (UI-03): Pin the empty-thread chat input box to the bottom of the screen
+  // 2b. Mobile UX (UI-03): Pin the empty-thread / main-screen composer to the bottom of the screen
   function pinEmptyComposerToBottom() {
     if (window.innerWidth > 767) return;
-    var headings = document.querySelectorAll('h1, h2, h3, div, p');
-    var promptHeading = null;
-    for (var i = 0; i < headings.length; i++) {
-      var el = headings[i];
-      if (el.childElementCount === 0 && el.textContent && el.textContent.trim() === 'What should we work on?') {
-        promptHeading = el;
-        break;
+
+    // Primary path: T3 Code ChatView uses [data-chat-composer-overlay="true"] with a ::before 50% spacer
+    var overlays = document.querySelectorAll('[data-chat-composer-overlay="true"]');
+    if (overlays.length > 0) {
+      for (var o = 0; o < overlays.length; o++) {
+        var ov = overlays[o];
+        if (ov.getAttribute('data-t3-composer-pinned') !== '1') {
+          ov.setAttribute('data-t3-composer-pinned', '1');
+          ov.style.setProperty('justify-content', 'flex-end', 'important');
+        }
       }
+      return;
     }
-    if (!promptHeading) return;
-    // Walk up ancestors and anchor any centering pattern (flex-col, flex-row, grid, or my-auto) to bottom
-    var node = promptHeading.parentElement;
-    for (var depth = 0; node && depth < 8; depth++) {
+
+    // Fallback path for alternative/older builds without data-chat-composer-overlay
+    var editor = document.querySelector('.composer-tiptap.ProseMirror, [data-chat-composer-form], form textarea');
+    if (!editor) return;
+    var rect = editor.getBoundingClientRect();
+    // Only adjust if composer is floating in the upper/middle portion of the viewport
+    if (rect.height === 0 || rect.bottom > window.innerHeight * 0.78) return;
+    var node = editor.parentElement;
+    for (var depth = 0; node && depth < 10; depth++) {
       var cs = window.getComputedStyle(node);
       var cls = typeof node.className === 'string' ? node.className : '';
       if (cls.indexOf('my-auto') !== -1 || (cs.marginTop === 'auto' && cs.marginBottom === 'auto')) {
@@ -122,17 +192,7 @@
       if (cs.display === 'flex' && cs.flexDirection === 'column'
           && (cs.justifyContent === 'center' || cls.indexOf('justify-center') !== -1)) {
         node.style.setProperty('justify-content', 'flex-end', 'important');
-        node.style.setProperty('padding-bottom', 'calc(16px + env(safe-area-inset-bottom, 0px))', 'important');
-      } else if (cs.display === 'flex' && cs.flexDirection === 'row'
-          && (cs.alignItems === 'center' || cls.indexOf('items-center') !== -1)
-          && node.getBoundingClientRect().height > window.innerHeight * 0.5) {
-        node.style.setProperty('align-items', 'flex-end', 'important');
-        node.style.setProperty('padding-bottom', 'calc(16px + env(safe-area-inset-bottom, 0px))', 'important');
-      } else if (cs.display === 'grid'
-          && (cs.alignItems === 'center' || cs.alignContent === 'center' || cls.indexOf('place-items-center') !== -1)) {
-        node.style.setProperty('align-items', 'end', 'important');
-        node.style.setProperty('align-content', 'end', 'important');
-        node.style.setProperty('padding-bottom', 'calc(16px + env(safe-area-inset-bottom, 0px))', 'important');
+        node.style.setProperty('padding-bottom', 'calc(10px + env(safe-area-inset-bottom, 0px))', 'important');
       }
       node = node.parentElement;
     }
@@ -205,11 +265,11 @@
   function createInstallWidget(spec) {
     var wrap = document.createElement('div');
     wrap.setAttribute('data-t3-install-provider', spec.id);
-    wrap.style.cssText = 'margin-top:10px;margin-bottom:4px;display:flex;flex-direction:column;gap:6px;';
+    wrap.style.cssText = 'margin-top:12px;margin-bottom:4px;display:flex;flex-direction:column;gap:8px;width:100%;';
     var btn = document.createElement('button');
     btn.type = 'button';
     btn.textContent = spec.label;
-    btn.style.cssText = 'padding:10px 14px;border-radius:8px;border:1px solid rgba(96,165,250,0.45);background:#2563eb;color:#ffffff;font-size:13px;font-weight:600;cursor:pointer;text-align:center;width:100%;';
+    btn.style.cssText = 'min-height:44px;padding:10px 16px;border-radius:10px;border:1px solid rgba(96,165,250,0.4);background:#2563eb;color:#ffffff;font-size:14px;font-weight:600;cursor:pointer;text-align:center;width:100%;transition:opacity 150ms ease,background-color 150ms ease;';
     var statusEl = document.createElement('div');
     statusEl.style.cssText = 'font-size:12px;color:#9ca3af;word-break:break-word;display:none;line-height:1.35;';
     var timer = null;
@@ -494,6 +554,21 @@
       });
       headerEl.insertBefore(backBtn, headerEl.firstChild);
     }
+
+    // Normalize awkwardly left-indented full-width action buttons inside Settings detail pane
+    var detailBtns = mainPane.querySelectorAll('button');
+    for (var db = 0; db < detailBtns.length; db++) {
+      var dBtn = detailBtns[db];
+      if (dBtn.getAttribute('data-t3-mob-full-btn') === '1') continue;
+      var dTxt = (dBtn.textContent || '').trim();
+      if (/^(Install |Retry installation)/i.test(dTxt)) {
+        var br = dBtn.getBoundingClientRect();
+        var mr = mainPane.getBoundingClientRect();
+        if (br.width > 120 && br.left - mr.left > 48) {
+          dBtn.setAttribute('data-t3-mob-full-btn', '1');
+        }
+      }
+    }
   }
 
   // Keep bottom-pinned composer, pairing-flash guard & provider installers active across SPA route changes
@@ -506,6 +581,7 @@
   uiObs.observe(document.documentElement, { childList: true, subtree: true });
   setInterval(function () {
     if (document.visibilityState !== 'hidden') {
+      pinEmptyComposerToBottom();
       injectProviderInstallButtons();
       revampMobileSettings();
     }
