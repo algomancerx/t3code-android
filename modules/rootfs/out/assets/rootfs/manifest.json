@@ -1,0 +1,12 @@
+{
+  "schema": 2,
+  "abi": "arm64-v8a",
+  "ubuntuVersion": "24.04.5",
+  "nodeVersion": "22.24.0",
+  "t3Version": "0.1.17",
+  "archive": "rootfs-arm64-v8a.tar.gz",
+  "archiveSha256": "fd70a8111ddcabfa97a1cabbd26728079ce1e8eccb8ba5ab3d6d7a5984ef263e",
+  "archiveBytes": 244758555,
+  "prootVersion": "5.1.107.105",
+  "tawcrootBundled": false
+}

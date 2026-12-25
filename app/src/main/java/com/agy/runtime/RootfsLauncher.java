@@ -74,6 +74,25 @@ public final class RootfsLauncher {
     }
 
     public static String[] buildCommand(RuntimeManager rm) {
+        return buildGuestCommand(
+                rm,
+                "/opt/t3/t3",
+                "serve",
+                "--mode",
+                "web",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                String.valueOf(rm.getHttpsPort()),
+                "--base-dir",
+                "/root/.t3",
+                "--no-browser",
+                "/root/workspaces"
+        );
+    }
+
+    /** Builds a PRoot/tawcroot command running {@code guestArgs} inside the Ubuntu 24.04 rootfs. */
+    public static String[] buildGuestCommand(RuntimeManager rm, String... guestArgs) {
         Context ctx = rm.appContext();
         File rootfsDir = rm.getRootfsDir();
         String nativeLibDir = ctx.getApplicationInfo().nativeLibraryDir;
@@ -196,22 +215,17 @@ public final class RootfsLauncher {
         cmd.add("DISPLAY=:0");
         cmd.add("XDG_CONFIG_HOME=/root/.config");
         cmd.add("XDG_DATA_HOME=/root/.local/share");
+        cmd.add("NPM_CONFIG_PREFIX=/usr/local");
+        cmd.add("NPM_CONFIG_CACHE=/root/.npm");
+        cmd.add("AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1");
         cmd.add("AGY_GATEWAY_PORT=" + SystemGatewayServer.getActivePort());
         cmd.add("AGY_CORE_STATE_FILE=" + new File(files, CoreProcessSupervisor.CORE_STATE_REL_PATH).getAbsolutePath());
 
-        // T3 Code server entry inside Ubuntu rootfs
-        cmd.add("/opt/t3/t3");
-        cmd.add("serve");
-        cmd.add("--mode");
-        cmd.add("web");
-        cmd.add("--host");
-        cmd.add("127.0.0.1");
-        cmd.add("--port");
-        cmd.add(String.valueOf(rm.getHttpsPort()));
-        cmd.add("--base-dir");
-        cmd.add("/root/.t3");
-        cmd.add("--no-browser");
-        cmd.add("/root/workspaces");
+        if (guestArgs != null) {
+            for (String arg : guestArgs) {
+                cmd.add(arg);
+            }
+        }
 
         return cmd.toArray(new String[0]);
     }

@@ -42,7 +42,7 @@ UBUNTU_URLS = [
 ]
 UBUNTU_SHA256 = "a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2"
 
-MANIFEST_SCHEMA = 2
+MANIFEST_SCHEMA = 3
 
 NODE_VERSION = os.environ.get("NODE_VERSION", "22.24.0")
 NODE_NAME = f"node-v{NODE_VERSION}-linux-arm64.tar.xz"
@@ -355,10 +355,16 @@ def build_rootfs(out_dir: Path) -> dict:
         _add_file_bytes(out_tar, "opt/t3/dns.mjs", (HERE / "dns.mjs").read_bytes(), 0o644)
         _add_file_bytes(out_tar, "opt/t3/proot-dns.mjs", (HERE / "proot-dns.mjs").read_bytes(), 0o644)
 
-        # 4e. POSIX /bin/sh browser shims (xdg-open, open, ...)
+        # 4e. POSIX /bin/sh browser shims (xdg-open, open, ...) + on-demand provider installer
         xdg_bytes = (HERE / "xdg-open.sh").read_bytes()
         for shim_name in BROWSER_SHIM_NAMES:
             _add_file_bytes(out_tar, f"usr/local/bin/{shim_name}", xdg_bytes, 0o755)
+        _add_file_bytes(
+            out_tar,
+            "usr/local/bin/t3-install-provider",
+            (HERE / "t3-install-provider.mjs").read_bytes(),
+            0o755,
+        )
 
         # 4f. T3 Code SEA binary + node_modules + client into /opt/t3/
         t3_count = 0

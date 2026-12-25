@@ -6,6 +6,7 @@ import android.util.Log;
 
 import com.agy.install.TextFileDetector;
 import com.agy.util.AtomicFileWriter;
+import com.agy.util.FileModeUtil;
 import com.agy.util.IoUtil;
 import com.agy.util.Sha256;
 
@@ -45,31 +46,54 @@ public final class RootfsInstaller {
 
         if (!upToDate) {
             Log.i(TAG, "extracting Ubuntu ARM64 rootfs (first launch or runtime update)");
+            File stagingDir = new File(rootfsDir.getParentFile(), rootfsDir.getName() + ".tmp");
             try {
-                wipeSafe(ctx, rootfsDir);
-                if (!rootfsDir.mkdirs() && !rootfsDir.isDirectory()) {
-                    throw new IOException("cannot create rootfs dir " + rootfsDir);
+                wipeSafe(ctx, stagingDir);
+                if (!stagingDir.mkdirs() && !stagingDir.isDirectory()) {
+                    throw new IOException("cannot create staging rootfs dir " + stagingDir);
                 }
                 int count;
                 try (InputStream raw = ctx.getAssets().open(RuntimePaths.ROOTFS_ARCHIVE_ASSET)) {
-                    count = RootfsTarExtractor.untarGz(raw, rootfsDir);
+                    count = RootfsTarExtractor.untarGz(raw, stagingDir);
                 }
-                Log.i(TAG, "extracted " + count + " rootfs entries into " + rootfsDir);
+                Log.i(TAG, "extracted " + count + " rootfs entries into " + stagingDir);
+
+                File t3Bin = new File(stagingDir, "opt/t3/t3");
+                if (!t3Bin.isFile()) {
+                    throw new IOException("rootfs extraction incomplete: missing " + t3Bin);
+                }
+                FileModeUtil.setExec(t3Bin);
+
+                // Ensure all bundled /usr/local/bin executables (node, xdg-open, t3-install-provider) have +x (CMP-002).
+                File usrLocalBin = new File(stagingDir, "usr/local/bin");
+                if (usrLocalBin.isDirectory()) {
+                    File[] bins = usrLocalBin.listFiles();
+                    if (bins != null) {
+                        for (File b : bins) {
+                            if (b.isFile()) {
+                                FileModeUtil.setExec(b);
+                            }
+                        }
+                    }
+                }
+                File nodeBin = new File(stagingDir, "usr/local/bin/node");
+                if (!nodeBin.isFile()) {
+                    throw new IOException("rootfs extraction incomplete: missing " + nodeBin);
+                }
+
+                // Clear any prior tawcroot failure flag on a fresh rootfs update.
+                RootfsLauncher.clearTawcrootFailed(stagingDir);
+                AtomicFileWriter.writeText(new File(stagingDir, RuntimePaths.ROOTFS_MARKER), expectedHash + "\n");
+
+                wipeSafe(ctx, rootfsDir);
+                if (!stagingDir.renameTo(rootfsDir)) {
+                    throw new IOException("cannot swap staging rootfs " + stagingDir + " -> " + rootfsDir);
+                }
             } catch (IOException e) {
                 throw new IllegalStateException(
                         "cannot unpack " + RuntimePaths.ROOTFS_ARCHIVE_ASSET
                                 + " into " + rootfsDir + ": " + e.getMessage(), e);
             }
-
-            File t3Bin = new File(rootfsDir, "opt/t3/t3");
-            if (!t3Bin.isFile()) {
-                throw new IllegalStateException("rootfs extraction incomplete: missing " + t3Bin);
-            }
-            t3Bin.setExecutable(true, false);
-
-            // Clear any prior tawcroot failure flag on a fresh rootfs update.
-            RootfsLauncher.clearTawcrootFailed(rootfsDir);
-            AtomicFileWriter.writeText(new File(rootfsDir, RuntimePaths.ROOTFS_MARKER), expectedHash + "\n");
         } else {
             Log.i(TAG, "Ubuntu rootfs up to date (manifest hash matched); skipping extract");
         }
@@ -104,9 +128,10 @@ public final class RootfsInstaller {
         }
         File marker = new File(rootfsDir, RuntimePaths.ROOTFS_MARKER);
         File t3Bin = new File(rootfsDir, "opt/t3/t3");
+        File nodeBin = new File(rootfsDir, "usr/local/bin/node");
         File ldLinux = new File(rootfsDir, "lib/ld-linux-aarch64.so.1");
         File usrLdLinux = new File(rootfsDir, "usr/lib/ld-linux-aarch64.so.1");
-        if (!marker.isFile() || !t3Bin.isFile() || (!ldLinux.exists() && !usrLdLinux.exists())) {
+        if (!marker.isFile() || !t3Bin.isFile() || !nodeBin.isFile() || (!ldLinux.exists() && !usrLdLinux.exists())) {
             return false;
         }
         try (FileInputStream in = new FileInputStream(marker)) {

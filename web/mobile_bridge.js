@@ -101,10 +101,99 @@
     }
   }
 
-  // Keep bottom-pinned composer & pairing-flash guard active across SPA route changes
+  // 2c. On-demand 1-tap Provider CLI Installer (Codex, Claude, Gemini, OpenCode, Pi)
+  var PROVIDER_MATCHERS = [
+    { id: 'codex', label: 'Install Codex CLI', needle: "Could not start Codex CLI ('codex')" },
+    { id: 'claude', label: 'Install Claude CLI', needle: "Claude Agent CLI ('claude') was not found on PATH" },
+    { id: 'gemini', label: 'Install Gemini CLI', needle: "Gemini CLI ('gemini') was not found on PATH" },
+    { id: 'opencode', label: 'Install OpenCode CLI', needle: "OpenCode CLI ('opencode') was not found on PATH" }
+  ];
+
+  function refreshProvidersList() {
+    var btns = document.querySelectorAll('button');
+    for (var i = 0; i < btns.length; i++) {
+      var b = btns[i];
+      var aria = (b.getAttribute('aria-label') || b.getAttribute('title') || '').toLowerCase();
+      if (aria.indexOf('refresh') !== -1) {
+        try { b.click(); } catch (_) {}
+        return;
+      }
+    }
+  }
+
+  function injectProviderInstallButtons() {
+    if (!bridge || typeof bridge.installProvider !== 'function') return;
+    var candidates = document.querySelectorAll('p, div, span');
+    for (var i = 0; i < candidates.length; i++) {
+      var el = candidates[i];
+      if (el.childElementCount > 2) continue;
+      var txt = el.textContent || '';
+      if (!txt || txt.length > 320) continue;
+      for (var m = 0; m < PROVIDER_MATCHERS.length; m++) {
+        var pm = PROVIDER_MATCHERS[m];
+        if (txt.indexOf(pm.needle) === -1) continue;
+        var host = el.parentElement || el;
+        if (host.querySelector('[data-t3-install-provider="' + pm.id + '"]')) continue;
+        var wrap = document.createElement('div');
+        wrap.setAttribute('data-t3-install-provider', pm.id);
+        wrap.style.cssText = 'margin-top:10px;display:flex;flex-direction:column;gap:6px;';
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = pm.label;
+        btn.style.cssText = 'padding:8px 14px;border-radius:8px;border:1px solid rgba(255,255,255,0.18);background:#1f2937;color:#f9fafb;font-size:13px;font-weight:500;cursor:pointer;text-align:center;';
+        var statusEl = document.createElement('div');
+        statusEl.style.cssText = 'font-size:11px;color:#9ca3af;word-break:break-word;display:none;';
+        (function (spec, button, stNode) {
+          var timer = null;
+          function poll() {
+            try {
+              var raw = bridge.getProviderInstallStatus(token, spec.id);
+              var st = JSON.parse(raw || '{}');
+              if (st.line) {
+                stNode.style.display = 'block';
+                stNode.textContent = st.line;
+              }
+              if (st.state === 'installing') {
+                button.disabled = true;
+                button.textContent = 'Installing ' + spec.id + '...';
+                timer = setTimeout(poll, 1200);
+              } else if (st.state === 'done') {
+                button.disabled = false;
+                button.textContent = 'Installed ✓ (Refreshing...)';
+                stNode.style.color = '#34d399';
+                setTimeout(refreshProvidersList, 600);
+              } else if (st.state === 'error') {
+                button.disabled = false;
+                button.textContent = 'Retry ' + spec.label;
+                stNode.style.color = '#f87171';
+              }
+            } catch (_) {}
+          }
+          button.addEventListener('click', function (ev) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            if (timer) clearTimeout(timer);
+            button.disabled = true;
+            button.textContent = 'Installing ' + spec.id + '...';
+            stNode.style.display = 'block';
+            stNode.style.color = '#9ca3af';
+            stNode.textContent = 'Starting npm install inside Ubuntu rootfs...';
+            try { bridge.installProvider(token, spec.id); } catch (_) {}
+            timer = setTimeout(poll, 1000);
+          });
+        })(pm, btn, statusEl);
+        wrap.appendChild(btn);
+        wrap.appendChild(statusEl);
+        host.appendChild(wrap);
+      }
+    }
+  }
+
+  // Keep bottom-pinned composer, pairing-flash guard & provider installers active across SPA route changes
   var uiObs = new MutationObserver(function () {
     checkPairingPrompt();
     pinEmptyComposerToBottom();
+    injectProviderInstallButtons();
   });
   uiObs.observe(document.documentElement, { childList: true, subtree: true });
 

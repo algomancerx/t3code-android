@@ -5,6 +5,7 @@ import android.webkit.JavascriptInterface;
 
 import com.agy.core.CoreRuntimeState;
 import com.agy.core.VoiceForegroundService;
+import com.agy.runtime.ProviderInstaller;
 import com.agy.runtime.RuntimeManager;
 import com.agy.shell.ShizukuBridge;
 import com.agy.theme.ThemeManager;
@@ -28,6 +29,7 @@ public final class AndroidBridge {
     private static final String REMOTE_PORTAL_URL = "https://antigravity.google.com";
 
     private final Context appContext;
+    private final RuntimeManager runtime;
     private final UiBridge ui = new UiBridge();
     private final ThemeBridge themeBridge;
     private final EngineBridge engine;
@@ -38,6 +40,7 @@ public final class AndroidBridge {
     public AndroidBridge(Context context, RuntimeManager runtime,
                          ShizukuBridge shizuku, ThemeManager theme) {
         this.appContext = context.getApplicationContext();
+        this.runtime = runtime;
         this.themeBridge = new ThemeBridge(theme);
         this.engine = new EngineBridge(runtime);
         this.config = new EngineConfigJson(this.appContext, runtime, engine, shizuku, themeBridge);
@@ -336,6 +339,22 @@ public final class AndroidBridge {
             com.agy.ui.download.FileDownloader.handleBlobData(
                     act, base64Data, filename, mimeType);
         }
+    }
+
+    @JavascriptInterface
+    public String installProvider(String token, String providerId) {
+        if (!matchesNativeBridgeToken(token)) {
+            return "{\"state\":\"error\",\"line\":\"unauthorized\",\"code\":-1}";
+        }
+        return ProviderInstaller.startInstall(runtime, providerId);
+    }
+
+    @JavascriptInterface
+    public String getProviderInstallStatus(String token, String providerId) {
+        if (!matchesNativeBridgeToken(token)) {
+            return "{\"state\":\"error\",\"line\":\"unauthorized\",\"code\":-1}";
+        }
+        return ProviderInstaller.getStatusJson(providerId);
     }
 
     private boolean matchesNativeBridgeToken(String candidate) {
