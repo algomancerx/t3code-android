@@ -160,26 +160,32 @@
     {
       id: 'codex',
       label: 'Install Codex CLI',
-      statusRe: /could not start codex cli|codex cli[^\n]{0,30}not found/i,
+      statusRe: /(?:could not start|was not found|not found|failed to start)[^\n]{0,80}\bcodex\b|\bcodex\b[^\n]{0,80}(?:was not found|not found|could not start)/i,
       runtimeRe: /install and manage codex\.?/i
     },
     {
       id: 'claude',
       label: 'Install Claude CLI',
-      statusRe: /claude agent cli[^\n]{0,30}not found|could not start claude/i,
+      statusRe: /(?:could not start|was not found|not found|failed to start)[^\n]{0,80}\bclaude\b|\bclaude\b[^\n]{0,80}(?:was not found|not found|could not start)/i,
       runtimeRe: /install and manage claude\.?/i
-    },
-    {
-      id: 'gemini',
-      label: 'Install Gemini CLI',
-      statusRe: /gemini cli[^\n]{0,30}not found|could not start gemini/i,
-      runtimeRe: /install and manage gemini\.?/i
     },
     {
       id: 'opencode',
       label: 'Install OpenCode CLI',
-      statusRe: /opencode cli[^\n]{0,30}not found|could not start opencode/i,
+      statusRe: /(?:could not start|was not found|not found|failed to start)[^\n]{0,80}\bopencode\b|\bopencode\b[^\n]{0,80}(?:was not found|not found|could not start)/i,
       runtimeRe: /install and manage opencode\.?/i
+    },
+    {
+      id: 'gemini',
+      label: 'Install Gemini CLI',
+      statusRe: /(?:could not start|was not found|not found|failed to start)[^\n]{0,80}\bgemini\b|\bgemini\b[^\n]{0,80}(?:was not found|not found|could not start)/i,
+      runtimeRe: /install and manage gemini\.?/i
+    },
+    {
+      id: 'pi',
+      label: 'Install Pi CLI',
+      statusRe: /(?:could not start|was not found|not found|failed to start)[^\n]{0,80}\bpi\b|\bpi\b[^\n]{0,80}(?:was not found|not found|could not start)/i,
+      runtimeRe: /install and manage pi\.?/i
     }
   ];
 
@@ -329,10 +335,21 @@
           }
         }
 
-        // Priority 2: Deepest leaf Status error ("Could not start Codex CLI (`codex`)...") in detail pane
-        if (!statusHost && el.childElementCount <= 1 && pm.statusRe.test(txt)) {
-          // Skip truncated summary rows in the top Providers list ("...Check Settings -> Provide...")
+        // Priority 2: Deepest leaf Status error in detail pane (supports <code> + bullet spans)
+        if (!statusHost && el.childElementCount <= 3 && pm.statusRe.test(txt)) {
+          // Skip truncated summary rows and top Providers toggle list cards
           if (txt.slice(-3) === '...' || txt.slice(-1) === '\u2026') continue;
+          if (el.closest && el.closest('[role="button"], [role="switch"], label')) continue;
+          var card = el.parentElement;
+          var inToggleRow = false;
+          for (var td = 0; card && td < 4; td++) {
+            if (card.querySelector && card.querySelector('[role="switch"], input[type="checkbox"]') && (card.textContent || '').length < 320) {
+              inToggleRow = true;
+              break;
+            }
+            card = card.parentElement;
+          }
+          if (inToggleRow) continue;
           statusHost = el.parentElement || el;
         }
       }

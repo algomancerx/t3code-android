@@ -41,15 +41,25 @@ C_SOURCES = [
     "src/supervisor.c",
 ]
 
+ASM_SOURCES = [
+    "src/arch/aarch64_stub.S",
+    "src/arch/aarch64_loader_jump.S",
+]
+
 COMPILE_FLAGS = [
-    "-O2", "-fno-strict-aliasing", "-fno-stack-protector",
+    "-O2", "-no-pie", "-fno-pic", "-mno-outline-atomics",
+    "-fno-strict-aliasing", "-fno-stack-protector",
     "-fvisibility=hidden", "-fno-exceptions",
     "-fno-asynchronous-unwind-tables", "-ffreestanding",
     "-Wall", "-Wextra", "-Wframe-larger-than=1024", "-Iinclude",
 ]
 
+ASM_FLAGS = [
+    "-no-pie", "-fno-pic", "-Iinclude",
+]
+
 LINK_FLAGS = [
-    "-static", "-nostdlib", "-nostartfiles", "-Wl,--build-id=none",
+    "-static", "-no-pie", "-nostdlib", "-nostartfiles", "-Wl,--build-id=none",
     "-Wl,-z,noexecstack", "-Wl,-z,relro", "-Wl,-z,max-page-size=16384",
 ]
 
@@ -199,15 +209,31 @@ def build_tawcroot(cache_dir: Path, out_so: Path) -> bool:
                 return False
             objs.append(str(obj))
 
-        link_cmd = cc + LINK_FLAGS + ["-Wl,-Ttext-segment=0x2000000000"] + objs + ["-o", str(out_so)]
-        res = subprocess.run(link_cmd, cwd=str(tawc_dir), capture_output=True, text=True)
-        if res.returncode != 0:
-            # Retry without -Ttext-segment if linker rejects it
-            link_cmd_fallback = cc + LINK_FLAGS + objs + ["-o", str(out_so)]
-            res2 = subprocess.run(link_cmd_fallback, cwd=str(tawc_dir), capture_output=True, text=True)
-            if res2.returncode != 0:
-                print(f"[!] tawcroot link failed:\n{res.stderr}\n{res2.stderr}", file=sys.stderr)
+        for src in ASM_SOURCES:
+            obj = work_path / (src.replace("/", "_") + ".o")
+            cmd = cc + ASM_FLAGS + ["-c", src, "-o", str(obj)]
+            res = subprocess.run(cmd, cwd=str(tawc_dir), capture_output=True, text=True)
+            if res.returncode != 0:
+                print(f"[!] tawcroot asm compile failed on {src}:\n{res.stderr}", file=sys.stderr)
                 return False
+            objs.append(str(obj))
+
+        # lld uses --image-base; GNU ld uses -Ttext-segment
+        link_attempts = [
+            cc + LINK_FLAGS + ["-Wl,--image-base=0x2000000000"] + objs + ["-o", str(out_so)],
+            cc + LINK_FLAGS + ["-Wl,-Ttext-segment=0x2000000000"] + objs + ["-o", str(out_so)],
+        ]
+        linked = False
+        errs = []
+        for link_cmd in link_attempts:
+            res = subprocess.run(link_cmd, cwd=str(tawc_dir), capture_output=True, text=True)
+            if res.returncode == 0:
+                linked = True
+                break
+            errs.append(res.stderr)
+        if not linked:
+            print(f"[!] tawcroot link failed:\n" + "\n".join(errs), file=sys.stderr)
+            return False
 
         os.chmod(out_so, 0o755)
         print(f"[OK] Built Phase 2 libtawcroot.so ({out_so.stat().st_size} bytes)")
