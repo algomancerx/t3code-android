@@ -18,6 +18,52 @@
       '@media (max-width: 767px) {',
       '  button, [role="button"], a { min-height: 36px; }',
       '  input, textarea, [contenteditable="true"] { font-size: 16px !important; }',
+      '  /* Native two-level mobile Settings UI (replaces cramped left icon rail) */',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="detail"] [data-t3-settings-rail="1"] { display: none !important; }',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="detail"] [data-t3-settings-main="1"] { width: 100% !important; max-width: 100% !important; flex: 1 1 100% !important; min-width: 0 !important; }',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-main="1"] { display: none !important; }',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] {',
+      '    width: 100% !important; max-width: 100% !important; min-width: 100% !important;',
+      '    flex: 1 1 100% !important; border-right: none !important;',
+      '    padding: 0 0 24px 0 !important; overflow-y: auto !important;',
+      '    display: flex !important; flex-direction: column !important; align-items: stretch !important;',
+      '  }',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] button,',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] [role="tab"],',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] a {',
+      '    width: 100% !important; min-height: 52px !important; height: auto !important;',
+      '    padding: 12px 18px !important; margin: 0 !important; border-radius: 0 !important;',
+      '    display: flex !important; flex-direction: row !important; align-items: center !important;',
+      '    justify-content: flex-start !important; gap: 14px !important;',
+      '    border-bottom: 1px solid rgba(255,255,255,0.06) !important; text-align: left !important;',
+      '    box-sizing: border-box !important;',
+      '  }',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] .sr-only { display: none !important; }',
+      '  .t3-mob-settings-menu-hdr {',
+      '    position: sticky; top: 0; z-index: 10; display: flex; align-items: center;',
+      '    justify-content: space-between; padding: 14px 18px;',
+      '    background: #0a0a0a; border-bottom: 1px solid rgba(255,255,255,0.09);',
+      '    font-size: 18px; font-weight: 600; color: #f9fafb;',
+      '  }',
+      '  .t3-mob-settings-close {',
+      '    width: 36px !important; min-height: 36px !important; height: 36px !important;',
+      '    padding: 0 !important; border: none !important; background: transparent !important;',
+      '    color: #9ca3af !important; font-size: 20px !important; line-height: 1 !important;',
+      '    display: inline-flex !important; align-items: center !important; justify-content: center !important;',
+      '    cursor: pointer !important;',
+      '  }',
+      '  .t3-mob-settings-label { flex: 1 1 auto; font-size: 15px; font-weight: 500; color: #f3f4f6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+      '  .t3-mob-settings-chev { color: #6b7280; font-size: 18px; line-height: 1; margin-left: auto; }',
+      '  .t3-mob-settings-back {',
+      '    display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px 4px 4px;',
+      '    margin-right: 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.12);',
+      '    background: rgba(255,255,255,0.06); color: #f3f4f6; font-size: 13px; font-weight: 500;',
+      '    cursor: pointer; min-height: 32px !important; flex-shrink: 0;',
+      '  }',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] .t3-mob-settings-back { display: none !important; }',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="detail"] .t3-mob-settings-menu-hdr,',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="detail"] .t3-mob-settings-label,',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="detail"] .t3-mob-settings-chev { display: none !important; }',
       '}'
     ].join('\n');
     (document.head || document.documentElement).appendChild(style);
@@ -97,6 +143,7 @@
     checkPairingPrompt();
     pinEmptyComposerToBottom();
     injectProviderInstallButtons();
+    revampMobileSettings();
     if (bridge && typeof bridge.onUiReady === 'function') {
       try { bridge.onUiReady(getBridgeToken()); } catch (_) {}
     }
@@ -234,29 +281,201 @@
 
   function injectProviderInstallButtons() {
     if (!bridge || typeof bridge.installProvider !== 'function') return;
-    var candidates = document.querySelectorAll('p, div, span');
-    for (var i = 0; i < candidates.length; i++) {
-      var el = candidates[i];
-      if (el.childElementCount > 4) continue;
-      if (el.closest && el.closest('[data-t3-install-provider]')) continue;
-      var txt = (el.textContent || '').trim();
-      if (!txt || txt.length > 360) continue;
-      for (var m = 0; m < PROVIDER_MATCHERS.length; m++) {
-        var pm = PROVIDER_MATCHERS[m];
-        var matchedStatus = pm.statusRe.test(txt);
-        var matchedRuntime = !matchedStatus && pm.runtimeRe.test(txt);
-        if (!matchedStatus && !matchedRuntime) continue;
-        // Skip compact provider-list summary rows at the top (which truncate with "...")
-        if (matchedStatus && el.closest && el.closest('button')) continue;
-        var host = el.parentElement || el;
-        if (matchedRuntime) {
-          var hostText = (host.textContent || '');
-          if (!/not installed/i.test(hostText)) continue;
-        }
-        if (host.querySelector('[data-t3-install-provider="' + pm.id + '"]')) continue;
-        if (host.parentElement && host.parentElement.querySelector('[data-t3-install-provider="' + pm.id + '"]')) continue;
-        host.appendChild(createInstallWidget(pm));
+
+    // Prune any orphaned widget whose container no longer indicates a missing CLI
+    var existing = document.querySelectorAll('[data-t3-install-provider]');
+    for (var k = 0; k < existing.length; k++) {
+      var w = existing[k];
+      var parent = w.parentElement;
+      if (!parent) { w.remove(); continue; }
+      var pid = w.getAttribute('data-t3-install-provider');
+      var spec = null;
+      for (var sm = 0; sm < PROVIDER_MATCHERS.length; sm++) {
+        if (PROVIDER_MATCHERS[sm].id === pid) { spec = PROVIDER_MATCHERS[sm]; break; }
       }
+      if (!spec) { w.remove(); continue; }
+      var parentText = (parent.textContent || '');
+      if (!spec.statusRe.test(parentText) && !(spec.runtimeRe.test(parentText) && /not installed/i.test(parentText))) {
+        w.remove();
+      }
+    }
+
+    var candidates = document.querySelectorAll('p, div, span');
+    for (var m = 0; m < PROVIDER_MATCHERS.length; m++) {
+      var pm = PROVIDER_MATCHERS[m];
+      // Hard global singleton: at most ONE install button per provider on the entire page
+      if (document.querySelector('[data-t3-install-provider="' + pm.id + '"]')) continue;
+
+      var runtimeHost = null;
+      var statusHost = null;
+
+      for (var i = 0; i < candidates.length; i++) {
+        var el = candidates[i];
+        if (el.closest && el.closest('[data-t3-install-provider]')) continue;
+        if (el.closest && el.closest('button')) continue;
+        var txt = (el.textContent || '').trim();
+        if (!txt || txt.length > 260) continue;
+
+        // Priority 1: Exact leaf "Install and manage <Provider>." inside Runtime card with "Not installed."
+        if (!runtimeHost && el.childElementCount === 0 && pm.runtimeRe.test(txt)) {
+          var box = el.parentElement;
+          for (var depth = 0; box && depth < 3; depth++) {
+            var bt = (box.textContent || '');
+            if (/not installed/i.test(bt) && bt.length < 400) {
+              runtimeHost = box;
+              break;
+            }
+            box = box.parentElement;
+          }
+        }
+
+        // Priority 2: Deepest leaf Status error ("Could not start Codex CLI (`codex`)...") in detail pane
+        if (!statusHost && el.childElementCount <= 1 && pm.statusRe.test(txt)) {
+          // Skip truncated summary rows in the top Providers list ("...Check Settings -> Provide...")
+          if (txt.slice(-3) === '...' || txt.slice(-1) === '\u2026') continue;
+          statusHost = el.parentElement || el;
+        }
+      }
+
+      var chosenHost = runtimeHost || statusHost;
+      if (chosenHost && !document.querySelector('[data-t3-install-provider="' + pm.id + '"]')) {
+        chosenHost.appendChild(createInstallWidget(pm));
+      }
+    }
+  }
+
+  // 2d. Native-style two-level mobile Settings UI (list view <-> full-width detail view, no left icon rail)
+  function extractSettingsItemLabel(btn, idx) {
+    var aria = (btn.getAttribute('aria-label') || btn.getAttribute('title') || btn.getAttribute('data-tooltip') || '').trim();
+    if (aria) return aria;
+    var sr = btn.querySelector('.sr-only');
+    if (sr && sr.textContent && sr.textContent.trim()) return sr.textContent.trim();
+    var clone = btn.cloneNode(true);
+    var injected = clone.querySelectorAll('.t3-mob-settings-label, .t3-mob-settings-chev');
+    for (var i = 0; i < injected.length; i++) injected[i].remove();
+    var txt = (clone.textContent || '').trim().replace(/\s+/g, ' ');
+    if (txt) return txt;
+    return 'Settings ' + (idx + 1);
+  }
+
+  function revampMobileSettings() {
+    if (window.innerWidth > 767) return;
+
+    // Locate the Settings breadcrumb/header bar ("Settings / <Section>")
+    var headerEl = null;
+    var allEls = document.querySelectorAll('header, div');
+    for (var i = 0; i < allEls.length; i++) {
+      var el = allEls[i];
+      if (el.childElementCount > 6) continue;
+      var t = (el.textContent || '').trim().replace(/\s+/g, ' ');
+      if (!t || t.length > 80) continue;
+      if (/^Settings\s*\/\s*.+/.test(t)) {
+        var r = el.getBoundingClientRect();
+        if (r.top < 120 && r.height >= 32 && r.height <= 90 && r.width > 160) {
+          headerEl = el;
+          break;
+        }
+      }
+    }
+    if (!headerEl) return;
+
+    // Walk up from header to find the flex/grid shell that holds [leftRail, mainPane]
+    var mainPane = headerEl;
+    var shell = null;
+    var rail = null;
+    for (var d = 0; mainPane && d < 6; d++) {
+      var p = mainPane.parentElement;
+      if (!p) break;
+      var kids = p.children;
+      if (kids.length >= 2) {
+        for (var k = 0; k < kids.length; k++) {
+          var sib = kids[k];
+          if (sib === mainPane) continue;
+          var btns = sib.querySelectorAll('button, [role="tab"], a');
+          if (btns.length >= 5) {
+            var sr = sib.getBoundingClientRect();
+            if (sr.height >= window.innerHeight * 0.4 && (sr.width <= 110 || sib.getAttribute('data-t3-settings-rail') === '1')) {
+              shell = p;
+              rail = sib;
+              break;
+            }
+          }
+        }
+      }
+      if (shell) break;
+      mainPane = p;
+    }
+    if (!shell || !rail || !mainPane) return;
+
+    var isNewShell = shell.getAttribute('data-t3-settings-shell') !== '1';
+    shell.setAttribute('data-t3-settings-shell', '1');
+    rail.setAttribute('data-t3-settings-rail', '1');
+    mainPane.setAttribute('data-t3-settings-main', '1');
+    if (isNewShell) {
+      // Open Settings directly into the clean full-width Settings menu list
+      shell.setAttribute('data-t3-settings-view', 'menu');
+    }
+
+    // Inject sticky "Settings" header + close button at top of menu list
+    if (!rail.querySelector('.t3-mob-settings-menu-hdr')) {
+      var mHdr = document.createElement('div');
+      mHdr.className = 't3-mob-settings-menu-hdr';
+      var titleSpan = document.createElement('span');
+      titleSpan.textContent = 'Settings';
+      var closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 't3-mob-settings-close';
+      closeBtn.setAttribute('aria-label', 'Close settings');
+      closeBtn.textContent = '\u2715';
+      closeBtn.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        var hdrBtns = headerEl.querySelectorAll('button');
+        var realClose = hdrBtns.length ? hdrBtns[hdrBtns.length - 1] : null;
+        if (realClose) {
+          try { realClose.click(); } catch (_) {}
+        } else {
+          try { window.history.back(); } catch (_) {}
+        }
+      });
+      mHdr.appendChild(titleSpan);
+      mHdr.appendChild(closeBtn);
+      rail.insertBefore(mHdr, rail.firstChild);
+    }
+
+    // Enhance every rail button into a native-style full-width list row (icon + label + chevron)
+    var items = rail.querySelectorAll('button, [role="tab"], a');
+    for (var b = 0; b < items.length; b++) {
+      var item = items[b];
+      if (item.classList.contains('t3-mob-settings-close')) continue;
+      if (item.getAttribute('data-t3-mob-row') === '1') continue;
+      item.setAttribute('data-t3-mob-row', '1');
+      var label = extractSettingsItemLabel(item, b);
+      var lblSpan = document.createElement('span');
+      lblSpan.className = 't3-mob-settings-label';
+      lblSpan.textContent = label;
+      var chevSpan = document.createElement('span');
+      chevSpan.className = 't3-mob-settings-chev';
+      chevSpan.textContent = '\u203A';
+      item.appendChild(lblSpan);
+      item.appendChild(chevSpan);
+      item.addEventListener('click', function () {
+        shell.setAttribute('data-t3-settings-view', 'detail');
+      });
+    }
+
+    // Inject "< Settings" back button in the detail header bar
+    if (!headerEl.querySelector('.t3-mob-settings-back')) {
+      var backBtn = document.createElement('button');
+      backBtn.type = 'button';
+      backBtn.className = 't3-mob-settings-back';
+      backBtn.textContent = '\u2039 Settings';
+      backBtn.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        shell.setAttribute('data-t3-settings-view', 'menu');
+      });
+      headerEl.insertBefore(backBtn, headerEl.firstChild);
     }
   }
 
@@ -265,11 +484,13 @@
     checkPairingPrompt();
     pinEmptyComposerToBottom();
     injectProviderInstallButtons();
+    revampMobileSettings();
   });
   uiObs.observe(document.documentElement, { childList: true, subtree: true });
   setInterval(function () {
     if (document.visibilityState !== 'hidden') {
       injectProviderInstallButtons();
+      revampMobileSettings();
     }
   }, 1500);
 
