@@ -5,6 +5,7 @@ or legacy glibc runtime/env (USE_ROOTFS=0), plus web assets into build/staging.
 """
 import sys
 import os
+import json
 import shutil
 import subprocess
 
@@ -29,7 +30,22 @@ def stage_assets(staging_dir, no_bypass=False):
         print(f"[*] Staging Ubuntu 24.04 ARM64 rootfs + PRoot/tawcroot jniLibs -> {staging_dir}...")
         rootfs_out = os.path.join(MODULES_DIR, "rootfs", "out")
         manifest_file = os.path.join(rootfs_out, "assets", "rootfs", "manifest.json")
-        if os.environ.get("REBUILD_ROOTFS") == "1" or not os.path.isfile(manifest_file):
+        needs_rebuild = os.environ.get("REBUILD_ROOTFS") == "1" or not os.path.isfile(manifest_file)
+        if not needs_rebuild:
+            try:
+                with open(manifest_file, "r", encoding="utf-8") as mf:
+                    m = json.load(mf)
+                if (
+                    m.get("schema") != build_rootfs.MANIFEST_SCHEMA
+                    or m.get("nodeVersion") != build_rootfs.NODE_VERSION
+                    or m.get("t3Version") != build_rootfs.T3_VERSION
+                    or m.get("ubuntuVersion") != build_rootfs.UBUNTU_VERSION
+                ):
+                    print("[*] Cached rootfs manifest is outdated; rebuilding rootfs...")
+                    needs_rebuild = True
+            except Exception:
+                needs_rebuild = True
+        if needs_rebuild:
             build_rootfs.build_rootfs(rootfs_out)
         else:
             print(f"[*] Reusing cached rootfs build in {rootfs_out} (set REBUILD_ROOTFS=1 to rebuild)")

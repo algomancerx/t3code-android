@@ -42,6 +42,16 @@ UBUNTU_URLS = [
 ]
 UBUNTU_SHA256 = "a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2"
 
+MANIFEST_SCHEMA = 2
+
+NODE_VERSION = os.environ.get("NODE_VERSION", "22.24.0")
+NODE_NAME = f"node-v{NODE_VERSION}-linux-arm64.tar.xz"
+NODE_URLS = [
+    f"https://nodejs.org/dist/v{NODE_VERSION}/{NODE_NAME}",
+    f"https://mirrors.tuna.tsinghua.edu.cn/nodejs-release/v{NODE_VERSION}/{NODE_NAME}",
+]
+NODE_SHA256 = "2c80687029b236cb3db838be270e061391b6cee0bf32ac9aa303a3f15c405152"
+
 TERMUX_REPO = "https://packages.termux.dev/apt/termux-main"
 TERMUX_DEBS = {
     "proot": (
@@ -237,6 +247,8 @@ def build_rootfs(out_dir: Path) -> dict:
 
     # 1. Fetch pinned inputs
     ubuntu_tgz = _download(UBUNTU_URLS, CACHE_DIR / UBUNTU_NAME, UBUNTU_SHA256)
+    node_sha = NODE_SHA256 if NODE_VERSION == "22.24.0" else ""
+    node_txz = _download(NODE_URLS, CACHE_DIR / NODE_NAME, node_sha)
     t3_tgz = _resolve_t3_tarball()
     deb_paths = {}
     for pkg, (ver, url, sha) in TERMUX_DEBS.items():
@@ -371,14 +383,45 @@ def build_rootfs(out_dir: Path) -> dict:
                     ti.mode = 0o777
                     out_tar.addfile(ti)
 
+        # 4g. Standalone Node.js LTS ARM64 (bin/node, npm, npx) into /usr/local/
+        # Required on PATH by T3 Code's Antigravity ACP runtime installer & MCP stdio servers.
+        node_count = 0
+        with tarfile.open(node_txz, "r:xz") as node_tar:
+            for member in node_tar.getmembers():
+                parts = member.name.lstrip("./").split("/", 1)
+                if len(parts) != 2 or not parts[1]:
+                    continue
+                rel = parts[1]
+                if not (rel == "bin" or rel.startswith("bin/") or rel == "lib" or rel.startswith("lib/node_modules")):
+                    continue
+                arcname = f"usr/local/{rel}"
+                if member.isdir():
+                    _add_dir(out_tar, arcname, member.mode & 0o777 or 0o755)
+                elif member.isfile():
+                    raw = node_tar.extractfile(member).read()
+                    mode = 0o755 if (member.mode & 0o111 or rel.startswith("bin/")) else 0o644
+                    _add_file_bytes(out_tar, arcname, raw, mode)
+                    node_count += 1
+                elif member.issym():
+                    ti = tarfile.TarInfo(name=arcname)
+                    ti.type = tarfile.SYMTYPE
+                    ti.linkname = member.linkname
+                    ti.mode = 0o777
+                    ti.uid = 0
+                    ti.gid = 0
+                    ti.uname = "root"
+                    ti.gname = "root"
+                    out_tar.addfile(ti)
+
     os.replace(tmp_archive, archive_path)
     archive_sha = _sha256(archive_path)
     archive_bytes = archive_path.stat().st_size
 
     manifest = {
-        "schema": 1,
+        "schema": MANIFEST_SCHEMA,
         "abi": "arm64-v8a",
         "ubuntuVersion": UBUNTU_VERSION,
+        "nodeVersion": NODE_VERSION,
         "t3Version": T3_VERSION,
         "archive": archive_path.name,
         "archiveSha256": archive_sha,
@@ -390,7 +433,7 @@ def build_rootfs(out_dir: Path) -> dict:
 
     print(f"[OK] Built {archive_path.name}: {archive_bytes / (1024 * 1024):.1f} MB "
           f"(ubuntu files={file_count}, hardlinks materialized={hardlink_count}, t3 files={t3_count}, "
-          f"tawcroot={tawcroot_built})")
+          f"node files={node_count}, node=v{NODE_VERSION}, tawcroot={tawcroot_built})")
     return manifest
 
 
