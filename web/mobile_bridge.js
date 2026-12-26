@@ -140,11 +140,86 @@
     syncViewport();
   }
 
+  // Route & state helpers for low-overhead DOM passes
+  var pairingSettled = false;
+  var lastFallbackEditor = null;
+  var lastFallbackRoute = '';
+  var cachedSettingsHeader = null;
+
+  function getCurrentRoute() {
+    var loc = window.location;
+    if (!loc) return '';
+    return (loc.pathname || '') + (loc.search || '') + (loc.hash || '');
+  }
+
+  function isPairingRoute() {
+    var p = (window.location && window.location.pathname) ? window.location.pathname.toLowerCase() : '';
+    return p.indexOf('/pair') !== -1;
+  }
+
+  function isSettingsOrSetupRoute() {
+    var p = (window.location && window.location.pathname) ? window.location.pathname.toLowerCase() : '';
+    return p.indexOf('settings') !== -1 || p.indexOf('setup') !== -1 ||
+      p.indexOf('runtime') !== -1 || p.indexOf('provider') !== -1;
+  }
+
+  function matchesSettingsHeader(el) {
+    if (!el || el.childElementCount > 6) return false;
+    var t = (el.textContent || '').trim().replace(/\s+/g, ' ');
+    if (!t || t.length > 80 || !/^Settings\s*\/\s*.+/.test(t)) return false;
+    var r = el.getBoundingClientRect();
+    return r.top < 120 && r.height >= 32 && r.height <= 90 && r.width > 160;
+  }
+
+  function findSettingsHeader() {
+    if (cachedSettingsHeader && cachedSettingsHeader.isConnected && matchesSettingsHeader(cachedSettingsHeader)) {
+      return cachedSettingsHeader;
+    }
+    cachedSettingsHeader = null;
+
+    var headers = document.querySelectorAll('header');
+    for (var h = 0; h < headers.length; h++) {
+      if (matchesSettingsHeader(headers[h])) {
+        cachedSettingsHeader = headers[h];
+        return cachedSettingsHeader;
+      }
+    }
+
+    var scope = document.querySelector('[role="dialog"], [aria-modal="true"], [data-t3-settings-shell="1"]');
+    if (!scope && !isSettingsOrSetupRoute()) return null;
+
+    var rootScope = scope || document;
+    var allEls = rootScope.querySelectorAll('header, div');
+    for (var i = 0; i < allEls.length; i++) {
+      if (matchesSettingsHeader(allEls[i])) {
+        cachedSettingsHeader = allEls[i];
+        return cachedSettingsHeader;
+      }
+    }
+    return null;
+  }
+
   // 2. Stale-cookie recovery: hide pairing screen and auto-redirect once to #token=
   function checkPairingPrompt() {
-    var text = document.body ? document.body.innerText : '';
+    var body = document.body;
+    if (!body) return;
+    var onPairRoute = isPairingRoute();
+    var bodyHidden = body.style.opacity === '0';
+    if (pairingSettled && !onPairRoute && !bodyHidden) return;
+
+    // Fast path: if main workspace UI is mounted outside /pair, pairing is already complete
+    if (!onPairRoute && !bodyHidden &&
+        document.querySelector('[data-chat-canvas], [data-chat-composer-overlay="true"], .composer-tiptap')) {
+      pairingSettled = true;
+      return;
+    }
+
+    // Use textContent (no forced layout flush) on the smallest relevant container
+    var target = document.getElementById('root') || body;
+    var text = target.textContent || '';
     if (text && text.indexOf('Pair with this environment') !== -1) {
-      if (document.body) document.body.style.opacity = '0';
+      pairingSettled = false;
+      body.style.opacity = '0';
       if (bridge && typeof bridge.getPairingUrl === 'function'
           && sessionStorage.getItem('t3_auto_paired') !== '1') {
         var pairingUrl = bridge.getPairingUrl(token);
@@ -153,8 +228,11 @@
           window.location.replace(pairingUrl);
         }
       }
-    } else if (document.body && document.body.style.opacity === '0') {
-      document.body.style.opacity = '1';
+    } else {
+      if (bodyHidden) body.style.opacity = '1';
+      if (!onPairRoute && document.querySelector('[data-chat-canvas], [data-chat-composer-overlay="true"], .composer-tiptap, header, nav')) {
+        pairingSettled = true;
+      }
     }
   }
 
@@ -175,9 +253,16 @@
       return;
     }
 
+    // Skip fallback layout walk when we already inspected this editor on this route
+    var curRoute = getCurrentRoute();
+    if (lastFallbackEditor && lastFallbackEditor.isConnected && lastFallbackRoute === curRoute) return;
+
     // Fallback path for alternative/older builds without data-chat-composer-overlay
     var editor = document.querySelector('.composer-tiptap.ProseMirror, [data-chat-composer-form], form textarea');
     if (!editor) return;
+    lastFallbackEditor = editor;
+    lastFallbackRoute = curRoute;
+
     var rect = editor.getBoundingClientRect();
     // Only adjust if composer is floating in the upper/middle portion of the viewport
     if (rect.height === 0 || rect.bottom > window.innerHeight * 0.78) return;
@@ -348,8 +433,14 @@
   function injectProviderInstallButtons() {
     if (!bridge || typeof bridge.installProvider !== 'function') return;
 
-    // Prune any orphaned widget whose container no longer indicates a missing CLI
+    // Gate: bail out immediately when not on a Settings/Setup route and no Settings shell/dialog/header exists
     var existing = document.querySelectorAll('[data-t3-install-provider]');
+    var scope = document.querySelector('[data-t3-settings-shell="1"], [role="dialog"], [aria-modal="true"]');
+    var hasSettingsContext = isSettingsOrSetupRoute() || Boolean(scope) || Boolean(findSettingsHeader());
+    if (!hasSettingsContext && existing.length === 0) return;
+
+    // Prune any orphaned widget whose container no longer indicates a missing CLI
+    var presentIds = {};
     for (var k = 0; k < existing.length; k++) {
       var w = existing[k];
       var parent = w.parentElement;
@@ -363,43 +454,73 @@
       var parentText = (parent.textContent || '');
       if (!spec.statusRe.test(parentText) && !(spec.runtimeRe.test(parentText) && /not installed/i.test(parentText))) {
         w.remove();
+      } else {
+        presentIds[pid] = true;
       }
     }
 
-    var candidates = document.querySelectorAll('p, div, span');
+    if (!hasSettingsContext) return;
+
+    // Collect only providers that do not already have a singleton widget on the page
+    var pendingMatchers = [];
     for (var m = 0; m < PROVIDER_MATCHERS.length; m++) {
-      var pm = PROVIDER_MATCHERS[m];
-      // Hard global singleton: at most ONE install button per provider on the entire page
-      if (document.querySelector('[data-t3-install-provider="' + pm.id + '"]')) continue;
+      var candMatcher = PROVIDER_MATCHERS[m];
+      if (!presentIds[candMatcher.id]) {
+        pendingMatchers.push(candMatcher);
+      }
+    }
+    if (pendingMatchers.length === 0) return;
 
-      var runtimeHost = null;
-      var statusHost = null;
+    // Single-pass scan over candidate nodes (inverted from 5 × N)
+    var scanRoot = scope || document;
+    var candidates = scanRoot.querySelectorAll('p, div, span');
+    var runtimeHosts = {};
+    var statusHosts = {};
+    var runtimeMatched = 0;
 
-      for (var i = 0; i < candidates.length; i++) {
-        var el = candidates[i];
-        if (el.closest && el.closest('[data-t3-install-provider]')) continue;
-        if (el.closest && el.closest('button')) continue;
-        var txt = (el.textContent || '').trim();
-        if (!txt || txt.length > 260) continue;
+    for (var i = 0; i < candidates.length; i++) {
+      if (runtimeMatched >= pendingMatchers.length) break;
+      var el = candidates[i];
+      // Cheap guards before reading textContent, closest(), or running regexes
+      if (el.childElementCount > 3) continue;
+      if (el.getAttribute && el.getAttribute('data-t3-install-provider')) continue;
+
+      var txt = (el.textContent || '').trim();
+      if (!txt || txt.length > 260) continue;
+
+      var lower = txt.toLowerCase();
+      var hasRuntimeHint = el.childElementCount === 0 && lower.indexOf('install and manage') !== -1;
+      var hasStatusHint = lower.indexOf('not found') !== -1 ||
+        lower.indexOf('could not start') !== -1 ||
+        lower.indexOf('failed to start') !== -1;
+      if (!hasRuntimeHint && !hasStatusHint) continue;
+
+      if (el.closest && el.closest('[data-t3-install-provider], button')) continue;
+
+      for (var pmIdx = 0; pmIdx < pendingMatchers.length; pmIdx++) {
+        var pm = pendingMatchers[pmIdx];
+        var id = pm.id;
 
         // Priority 1: Exact leaf "Install and manage <Provider>." inside Runtime card with "Not installed."
-        if (!runtimeHost && el.childElementCount === 0 && pm.runtimeRe.test(txt)) {
+        if (hasRuntimeHint && !runtimeHosts[id] && pm.runtimeRe.test(txt)) {
           var box = el.parentElement;
           for (var depth = 0; box && depth < 3; depth++) {
             var bt = (box.textContent || '');
             if (/not installed/i.test(bt) && bt.length < 400) {
-              runtimeHost = box;
+              runtimeHosts[id] = box;
+              runtimeMatched++;
               break;
             }
             box = box.parentElement;
           }
+          if (runtimeHosts[id]) break;
         }
 
         // Priority 2: Deepest leaf Status error in detail pane (supports <code> + bullet spans)
-        if (!statusHost && el.childElementCount <= 3 && pm.statusRe.test(txt)) {
+        if (hasStatusHint && !statusHosts[id] && pm.statusRe.test(txt)) {
           // Skip truncated summary rows and top Providers toggle list cards
-          if (txt.slice(-3) === '...' || txt.slice(-1) === '\u2026') continue;
-          if (el.closest && el.closest('[role="button"], [role="switch"], label')) continue;
+          if (txt.slice(-3) === '...' || txt.slice(-1) === '\u2026') break;
+          if (el.closest && el.closest('[role="button"], [role="switch"], label')) break;
           var card = el.parentElement;
           var inToggleRow = false;
           for (var td = 0; card && td < 4; td++) {
@@ -409,14 +530,18 @@
             }
             card = card.parentElement;
           }
-          if (inToggleRow) continue;
-          statusHost = el.parentElement || el;
+          if (inToggleRow) break;
+          statusHosts[id] = el.parentElement || el;
+          break;
         }
       }
+    }
 
-      var chosenHost = runtimeHost || statusHost;
-      if (chosenHost && !document.querySelector('[data-t3-install-provider="' + pm.id + '"]')) {
-        chosenHost.appendChild(createInstallWidget(pm));
+    for (var j = 0; j < pendingMatchers.length; j++) {
+      var specM = pendingMatchers[j];
+      var chosenHost = runtimeHosts[specM.id] || statusHosts[specM.id];
+      if (chosenHost && !document.querySelector('[data-t3-install-provider="' + specM.id + '"]')) {
+        chosenHost.appendChild(createInstallWidget(specM));
       }
     }
   }
@@ -438,22 +563,8 @@
   function revampMobileSettings() {
     if (window.innerWidth > 767) return;
 
-    // Locate the Settings breadcrumb/header bar ("Settings / <Section>")
-    var headerEl = null;
-    var allEls = document.querySelectorAll('header, div');
-    for (var i = 0; i < allEls.length; i++) {
-      var el = allEls[i];
-      if (el.childElementCount > 6) continue;
-      var t = (el.textContent || '').trim().replace(/\s+/g, ' ');
-      if (!t || t.length > 80) continue;
-      if (/^Settings\s*\/\s*.+/.test(t)) {
-        var r = el.getBoundingClientRect();
-        if (r.top < 120 && r.height >= 32 && r.height <= 90 && r.width > 160) {
-          headerEl = el;
-          break;
-        }
-      }
-    }
+    // Locate the Settings breadcrumb/header bar ("Settings / <Section>") without scanning chat DOM
+    var headerEl = findSettingsHeader();
     if (!headerEl) return;
 
     // Walk up from header to find the flex/grid shell that holds [leftRail, mainPane]
@@ -572,20 +683,82 @@
   }
 
   // Keep bottom-pinned composer, pairing-flash guard & provider installers active across SPA route changes
-  var uiObs = new MutationObserver(function () {
+  var uiRafId = 0;
+  var uiTimerId = 0;
+  var uiScheduled = false;
+
+  function runUiPass() {
+    uiScheduled = false;
+    if (uiRafId) {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(uiRafId);
+      uiRafId = 0;
+    }
+    if (uiTimerId) {
+      clearTimeout(uiTimerId);
+      uiTimerId = 0;
+    }
     checkPairingPrompt();
     pinEmptyComposerToBottom();
     injectProviderInstallButtons();
     revampMobileSettings();
+  }
+
+  function scheduleUiPass(fallbackMs) {
+    if (uiScheduled) return;
+    uiScheduled = true;
+    if (typeof requestAnimationFrame === 'function') {
+      uiRafId = requestAnimationFrame(function () {
+        uiRafId = 0;
+        runUiPass();
+      });
+    }
+    uiTimerId = setTimeout(function () {
+      uiTimerId = 0;
+      runUiPass();
+    }, typeof fallbackMs === 'number' ? fallbackMs : 120);
+  }
+
+  var lastObservedRoute = getCurrentRoute();
+  function onRouteChange() {
+    var nextRoute = getCurrentRoute();
+    if (nextRoute !== lastObservedRoute) {
+      lastObservedRoute = nextRoute;
+      lastFallbackEditor = null;
+      cachedSettingsHeader = null;
+      if (isPairingRoute()) pairingSettled = false;
+    }
+    scheduleUiPass(80);
+  }
+
+  if (window.history) {
+    if (typeof window.history.pushState === 'function') {
+      var origPushState = window.history.pushState;
+      window.history.pushState = function () {
+        var res = origPushState.apply(this, arguments);
+        onRouteChange();
+        return res;
+      };
+    }
+    if (typeof window.history.replaceState === 'function') {
+      var origReplaceState = window.history.replaceState;
+      window.history.replaceState = function () {
+        var res = origReplaceState.apply(this, arguments);
+        onRouteChange();
+        return res;
+      };
+    }
+  }
+  window.addEventListener('popstate', onRouteChange);
+  window.addEventListener('hashchange', onRouteChange);
+  window.addEventListener('resize', function () {
+    lastFallbackEditor = null;
+    scheduleUiPass(120);
+  });
+
+  var uiObs = new MutationObserver(function () {
+    scheduleUiPass(120);
   });
   uiObs.observe(document.documentElement, { childList: true, subtree: true });
-  setInterval(function () {
-    if (document.visibilityState !== 'hidden') {
-      pinEmptyComposerToBottom();
-      injectProviderInstallButtons();
-      revampMobileSettings();
-    }
-  }, 1500);
 
   var root = document.getElementById('root');
   if (root && root.childElementCount > 0) {
