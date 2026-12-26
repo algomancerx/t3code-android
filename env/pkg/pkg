@@ -303,19 +303,52 @@ cmd_remove() {
         esac
     done
     [ "${#pkgs[@]}" -ge 1 ] || die "remove: need package name(s)"
-    local name p dir
+    local name flist dirs_tmp
+    dirs_tmp="$PKG_ROOT/tmp/dirs.$$.list"
     for name in "${pkgs[@]}"; do
         if ! db_exists "$name"; then warn "Package '$name' is not installed, so not removed"; continue; fi
         printf 'Removing %s (%s) ...\n' "$name" "$(db_get "$name" version)"
-        db_files "$name" | while IFS= read -r p; do
-            [ -n "$p" ] || continue
-            rm -f "$PREFIX/$p"
-            dir="$(dirname "$p")"
-            while [ "$dir" != "." ] && [ -n "$dir" ]; do
-                rmdir "$PREFIX/$dir" 2>/dev/null || break
-                dir="$(dirname "$dir")"
-            done
-        done
+        flist="$(db_files "$name")"
+        if [ -s "$flist" ]; then
+            rm -f "$dirs_tmp"
+            RM_PREFIX="$PREFIX" RM_DFILE="$dirs_tmp" LC_ALL=C awk '
+                BEGIN {
+                    prefix = ENVIRON["RM_PREFIX"]
+                    dfile  = ENVIRON["RM_DFILE"]
+                }
+                {
+                    p = $0
+                    if (p == "" || p == "." || p ~ /^\//) next
+                    if (p == ".." || p ~ /^\.\.\// || p ~ /\/\.\.\// || p ~ /\/\.\.$/) next
+                    is_dir = (p ~ /\/$/)
+                    sub(/\/+$/, "", p)
+                    if (p == "" || p == ".") next
+                    if (is_dir) {
+                        d = p
+                    } else {
+                        printf "%s/%s\0", prefix, p
+                        d = p
+                        sub(/\/[^\/]*$/, "", d)
+                        if (d == p) next
+                    }
+                    while (d != "" && d != "." && d != "/") {
+                        if (!(d in seen)) {
+                            seen[d] = 1
+                            printf "%s/%s\0", prefix, d > dfile
+                        }
+                        nd = d
+                        sub(/\/[^\/]*$/, "", nd)
+                        if (nd == d) break
+                        d = nd
+                    }
+                }
+                END { close(dfile) }
+            ' "$flist" | xargs -0 -r rm -f -- 2>/dev/null || true
+            if [ -s "$dirs_tmp" ]; then
+                LC_ALL=C sort -zru "$dirs_tmp" | xargs -0 -r rmdir --ignore-fail-on-non-empty -- 2>/dev/null || true
+            fi
+            rm -f "$dirs_tmp"
+        fi
         db_remove "$name"
     done
 }
