@@ -383,7 +383,7 @@ public final class OnboardingSeeder {
                         content = IoUtil.readAllBytes(in);
                     }
                 }
-                if (writeIfParentReady(target, content)) {
+                if (writeIfParentReady(target, content, false)) {
                     written++;
                 }
             } catch (Exception e) {
@@ -416,7 +416,7 @@ public final class OnboardingSeeder {
                                 content = IoUtil.readAllBytes(in);
                             }
                         }
-                        if (writeIfParentReady(target, content)) {
+                        if (writeIfParentReady(target, content, false)) {
                             written++;
                         }
                     } catch (Exception e) {
@@ -428,7 +428,7 @@ public final class OnboardingSeeder {
         return written;
     }
 
-    private static boolean writeIfParentReady(File target, byte[] bytes) {
+    private static boolean writeIfParentReady(File target, byte[] bytes, boolean syncFile) {
         File parent = target.getParentFile();
         if (parent != null && !parent.exists() && !parent.mkdirs()) {
             return false;
@@ -437,7 +437,9 @@ public final class OnboardingSeeder {
         try (java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
             out.write(bytes);
             out.flush();
-            out.getFD().sync();
+            if (syncFile) {
+                out.getFD().sync();
+            }
         } catch (Exception e) {
             IoUtil.deleteQuietly(tmp);
             return false;
