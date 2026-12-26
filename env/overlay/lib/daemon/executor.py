@@ -75,8 +75,63 @@ def log(msg):
         pass
 
 
+def _post_gateway_notify(title, message, tag=None):
+    """Fast-path HTTP POST directly to SystemGatewayServer (/gateway)."""
+    gw_port = (os.environ.get("AGY_GATEWAY_PORT") or "").strip()
+    gw_token = (os.environ.get("AGY_GATEWAY_TOKEN") or "").strip()
+    if not gw_port:
+        port_file = os.path.join(HOME, "logs", "gateway.port")
+        try:
+            with open(port_file, "r", encoding="utf-8") as f:
+                gw_port = f.read().strip()
+        except OSError:
+            return False
+    if not gw_token:
+        token_file = os.path.join(HOME, "logs", "gateway.token")
+        try:
+            with open(token_file, "r", encoding="utf-8") as f:
+                gw_token = f.read().strip()
+        except OSError:
+            return False
+    if not gw_port or not gw_token:
+        return False
+
+    payload = {
+        "command": "notify",
+        "payload": {
+            "action": "post",
+            "tag": str(tag) if tag else "",
+            "id": 2001,
+            "channel": "agy_alerts",
+            "title": str(title),
+            "message": str(message),
+        },
+    }
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{gw_port}/gateway",
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "X-AGY-Token": gw_token,
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=2) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            if '"ok":true' in raw or '"ok": true' in raw:
+                return True
+            parsed = json.loads(raw) if raw.strip() else {}
+            return bool(isinstance(parsed, dict) and parsed.get("ok") is True)
+    except Exception:
+        return False
+
+
 def notify(title, message, tag=None):
     log(f"Notification: {title} - {message}")
+    if _post_gateway_notify(title, message, tag=tag):
+        return True
     cmd = [_notify_bin(), "post", "-t", str(title), "-m", str(message)]
     if tag:
         cmd.extend(["--tag", str(tag)])

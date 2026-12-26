@@ -21,6 +21,7 @@ from .executor import (
     execute_action_async,
     HOME,
     PID_FILE,
+    TASKS_FILE,
     STOP_EVENT,
 )
 from .triggers import (
@@ -32,7 +33,14 @@ from .triggers import (
 
 RESOLV_CONF_PATH = os.path.join(HOME, "etc", "resolv.conf")
 GATEWAY_PORT_PATH = os.path.join(HOME, "logs", "gateway.port")
-BRAIN_GLOB = os.path.join(HOME, ".gemini", "antigravity-app", "brain", "*", ".system_generated", "logs", "transcript.jsonl")
+BRAIN_DIR = os.path.join(HOME, ".gemini", "antigravity-app", "brain")
+BRAIN_GLOB = os.path.join(BRAIN_DIR, "*", ".system_generated", "logs", "transcript.jsonl")
+
+IDLE_MAX_WAIT_SEC = 60.0
+MIN_WAIT_SEC = 1.0
+ACTIVE_CONVO_WAIT_SEC = 5.0
+BRAIN_RESCAN_INTERVAL_SEC = 60.0
+GITHUB_MAX_BACKOFF_SEC = 3600
 
 
 def _post_gateway_notification(title, message, tag="agy_turn_done"):
@@ -91,14 +99,40 @@ def _read_last_jsonl_record(path):
     return None
 
 
-def _check_conversation_turns(state):
+def _check_conversation_turns(state, now=None):
     """Watch active transcript.jsonl files and notify when an agent turn completes."""
+    if now is None:
+        now = time.time()
     mtimes = state.setdefault("transcript_mtimes", {})
     working = state.setdefault("working_convos", set())
     notified_steps = state.setdefault("notified_steps", {})
     initialized = state.get("transcript_initialized", False)
 
-    for path in glob.glob(BRAIN_GLOB):
+    need_glob = not initialized
+    if not need_glob:
+        try:
+            brain_mtime = os.stat(BRAIN_DIR).st_mtime_ns
+            if brain_mtime != state.get("brain_dir_mtime_ns"):
+                state["brain_dir_mtime_ns"] = brain_mtime
+                need_glob = True
+        except OSError:
+            pass
+    if not need_glob and not working and (now - state.get("last_brain_glob_ts", 0)) >= BRAIN_RESCAN_INTERVAL_SEC:
+        need_glob = True
+
+    if need_glob:
+        try:
+            state["brain_dir_mtime_ns"] = os.stat(BRAIN_DIR).st_mtime_ns
+        except OSError:
+            state["brain_dir_mtime_ns"] = None
+        state["last_brain_glob_ts"] = now
+        paths = glob.glob(BRAIN_GLOB)
+    elif working:
+        paths = list(working)
+    else:
+        return
+
+    for path in paths:
         try:
             mtime = os.stat(path).st_mtime
         except OSError:
@@ -233,6 +267,195 @@ def matches_cron(cron_expr, dt=None):
     return True
 
 
+def _load_tasks_cached(state):
+    """Return cached tasks unless tasks.json (st_mtime_ns, st_size) changed."""
+    try:
+        st = os.stat(TASKS_FILE)
+        sig = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        state["tasks_sig"] = None
+        state["tasks"] = []
+        return state["tasks"]
+
+    if state.get("tasks_sig") == sig:
+        return state.get("tasks", [])
+
+    tasks = load_tasks()
+    state["tasks_sig"] = sig
+    state["tasks"] = tasks
+    return tasks
+
+
+def _record_tasks_sig(state):
+    try:
+        st = os.stat(TASKS_FILE)
+        state["tasks_sig"] = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        state["tasks_sig"] = None
+
+
+def _tick_scheduler(watcher_state, webhook_threads, now=None, now_dt=None):
+    """Execute one scheduler tick and return the dynamic sleep timeout in seconds."""
+    if now is None:
+        now = time.time()
+    if now_dt is None:
+        now_dt = datetime.fromtimestamp(now)
+
+    _guard_resolv_conf(watcher_state)
+    _check_conversation_turns(watcher_state, now=now)
+
+    tasks = _load_tasks_cached(watcher_state)
+    ephemeral = watcher_state.setdefault("ephemeral", {})
+    active_ids = set()
+    changed = False
+    min_wait = IDLE_MAX_WAIT_SEC
+
+    for idx, task in enumerate(tasks):
+        if not task.get("enabled", True):
+            continue
+
+        task_id = task.get("id") or f"idx:{idx}"
+        active_ids.add(task_id)
+        eph = ephemeral.setdefault(task_id, {})
+
+        trigger = task.get("trigger", {})
+        ttype = trigger.get("type", "delay")
+        should_run = False
+
+        if ttype in ("once", "delay"):
+            run_at = trigger.get("run_at", 0)
+            if now >= run_at and not task.get("executed", False):
+                should_run = True
+                task["executed"] = True
+                task["enabled"] = False
+                changed = True
+            elif not task.get("executed", False):
+                min_wait = min(min_wait, max(0.0, run_at - now))
+
+        elif ttype == "interval":
+            interval = trigger.get("interval_sec", 300)
+            last_run = trigger.get("last_run", 0)
+            elapsed = now - last_run
+            if elapsed >= interval:
+                should_run = True
+                trigger["last_run"] = now
+                changed = True
+                min_wait = min(min_wait, interval)
+            else:
+                min_wait = min(min_wait, max(0.0, interval - elapsed))
+
+        elif ttype == "cron":
+            cron_expr = trigger.get("cron", "")
+            last_min_ts = trigger.get("last_cron_min", 0)
+            curr_min_ts = int(now // 60)
+            if curr_min_ts > last_min_ts:
+                if matches_cron(cron_expr, now_dt):
+                    should_run = True
+                    trigger["last_cron_min"] = curr_min_ts
+                    changed = True
+            min_wait = min(min_wait, max(MIN_WAIT_SEC, 60.0 - (now % 60.0)))
+
+        elif ttype in ("github_pr", "github_issue"):
+            endpoint = "pulls" if ttype == "github_pr" else "issues"
+            last_count_key = f"last_{endpoint}_count"
+            interval = trigger.get("interval_sec", 180)
+            if "last_check_ts" not in eph:
+                eph["last_check_ts"] = trigger.get("last_check_ts", 0)
+            if last_count_key not in eph and trigger.get(last_count_key) is not None:
+                eph[last_count_key] = trigger.get(last_count_key)
+            failures = eph.get("failures", 0)
+            effective_interval = min(GITHUB_MAX_BACKOFF_SEC, interval * (2 ** failures)) if failures > 0 else interval
+            elapsed = now - eph["last_check_ts"]
+            if elapsed >= effective_interval:
+                sentinel = -1.0
+                t_view = dict(trigger)
+                t_view["last_check_ts"] = sentinel
+                if eph.get(last_count_key) is not None:
+                    t_view[last_count_key] = eph[last_count_key]
+                fired = check_github_repo(t_view, endpoint)
+                if t_view.get("last_check_ts", sentinel) != sentinel:
+                    eph["failures"] = 0
+                    eph["last_check_ts"] = t_view["last_check_ts"]
+                    eph[last_count_key] = t_view.get(last_count_key)
+                    if fired:
+                        should_run = True
+                        trigger[last_count_key] = eph[last_count_key]
+                        trigger["last_check_ts"] = eph["last_check_ts"]
+                        changed = True
+                    min_wait = min(min_wait, interval)
+                else:
+                    failures += 1
+                    eph["failures"] = failures
+                    eph["last_check_ts"] = now
+                    next_backoff = min(GITHUB_MAX_BACKOFF_SEC, interval * (2 ** failures))
+                    min_wait = min(min_wait, next_backoff)
+            else:
+                min_wait = min(min_wait, max(0.0, effective_interval - elapsed))
+
+        elif ttype == "watch_file":
+            interval = trigger.get("interval_sec", 15)
+            if "last_check_ts" not in eph:
+                eph["last_check_ts"] = trigger.get("last_check_ts", 0)
+            if "last_mtime" not in eph:
+                eph["last_mtime"] = trigger.get("last_mtime", 0)
+            elapsed = now - eph["last_check_ts"]
+            if elapsed >= interval:
+                eph["last_check_ts"] = now
+                t_view = dict(trigger)
+                t_view["last_mtime"] = eph["last_mtime"]
+                fired = check_file_watcher(t_view)
+                eph["last_mtime"] = t_view.get("last_mtime", eph["last_mtime"])
+                if fired:
+                    should_run = True
+                    trigger["last_mtime"] = eph["last_mtime"]
+                    trigger["last_check_ts"] = now
+                    changed = True
+                min_wait = min(min_wait, interval)
+            else:
+                min_wait = min(min_wait, max(0.0, interval - elapsed))
+
+        elif ttype == "battery":
+            interval = trigger.get("interval_sec", 300)
+            if "last_check_ts" not in eph:
+                eph["last_check_ts"] = trigger.get("last_check_ts", 0)
+            elapsed = now - eph["last_check_ts"]
+            if elapsed >= interval:
+                eph["last_check_ts"] = now
+                if check_battery_condition(trigger):
+                    should_run = True
+                    task["enabled"] = False
+                    trigger["last_check_ts"] = now
+                    changed = True
+                min_wait = min(min_wait, interval)
+            else:
+                min_wait = min(min_wait, max(0.0, interval - elapsed))
+
+        elif ttype == "webhook":
+            port = trigger.get("port", 45199)
+            if port not in webhook_threads:
+                t = threading.Thread(target=start_webhook_listener, args=(port,), daemon=True)
+                t.start()
+                webhook_threads[port] = t
+
+        if should_run:
+            execute_action_async(dict(task))
+
+    # Prune ephemeral state for removed/disabled tasks
+    if len(ephemeral) > len(active_ids):
+        for stale_id in list(ephemeral.keys()):
+            if stale_id not in active_ids:
+                ephemeral.pop(stale_id, None)
+
+    if changed:
+        save_tasks(tasks)
+        _record_tasks_sig(watcher_state)
+
+    if watcher_state.get("working_convos"):
+        min_wait = min(min_wait, ACTIVE_CONVO_WAIT_SEC)
+
+    return max(MIN_WAIT_SEC, min(IDLE_MAX_WAIT_SEC, min_wait))
+
+
 def daemon_loop():
     """Main scheduler ticking loop."""
     log("Antigravity background micro-daemon loop started (with DNS guard & turn notifier).")
@@ -240,101 +463,13 @@ def daemon_loop():
     watcher_state = {}
 
     while not STOP_EVENT.is_set():
+        sleep_sec = 5.0
         try:
-            _guard_resolv_conf(watcher_state)
-            _check_conversation_turns(watcher_state)
-
-            tasks = load_tasks()
-            now = time.time()
-            now_dt = datetime.now()
-            changed = False
-
-            for task in tasks:
-                if not task.get("enabled", True):
-                    continue
-
-                trigger = task.get("trigger", {})
-                ttype = trigger.get("type", "delay")
-                should_run = False
-
-                if ttype in ("once", "delay"):
-                    run_at = trigger.get("run_at", 0)
-                    if now >= run_at and not task.get("executed", False):
-                        should_run = True
-                        task["executed"] = True
-                        task["enabled"] = False
-                        changed = True
-
-                elif ttype == "interval":
-                    interval = trigger.get("interval_sec", 300)
-                    last_run = trigger.get("last_run", 0)
-                    if (now - last_run) >= interval:
-                        should_run = True
-                        trigger["last_run"] = now
-                        changed = True
-
-                elif ttype == "cron":
-                    cron_expr = trigger.get("cron", "")
-                    last_min_ts = trigger.get("last_cron_min", 0)
-                    curr_min_ts = int(now // 60)
-                    if curr_min_ts > last_min_ts:
-                        if matches_cron(cron_expr, now_dt):
-                            should_run = True
-                            trigger["last_cron_min"] = curr_min_ts
-                            changed = True
-
-                elif ttype == "github_pr":
-                    interval = trigger.get("interval_sec", 180)
-                    last_check = trigger.get("last_check_ts", 0)
-                    if (now - last_check) >= interval:
-                        if check_github_repo(trigger, "pulls"):
-                            should_run = True
-                        changed = True
-
-                elif ttype == "github_issue":
-                    interval = trigger.get("interval_sec", 180)
-                    last_check = trigger.get("last_check_ts", 0)
-                    if (now - last_check) >= interval:
-                        if check_github_repo(trigger, "issues"):
-                            should_run = True
-                        changed = True
-
-                elif ttype == "watch_file":
-                    interval = trigger.get("interval_sec", 15)
-                    last_check = trigger.get("last_check_ts", 0)
-                    if (now - last_check) >= interval:
-                        trigger["last_check_ts"] = now
-                        if check_file_watcher(trigger):
-                            should_run = True
-                        changed = True
-
-                elif ttype == "battery":
-                    interval = trigger.get("interval_sec", 300)
-                    last_check = trigger.get("last_check_ts", 0)
-                    if (now - last_check) >= interval:
-                        trigger["last_check_ts"] = now
-                        if check_battery_condition(trigger):
-                            should_run = True
-                            task["enabled"] = False
-                        changed = True
-
-                elif ttype == "webhook":
-                    port = trigger.get("port", 45199)
-                    if port not in webhook_threads:
-                        t = threading.Thread(target=start_webhook_listener, args=(port,), daemon=True)
-                        t.start()
-                        webhook_threads[port] = t
-
-                if should_run:
-                    execute_action_async(task)
-
-            if changed:
-                save_tasks(tasks)
-
+            sleep_sec = _tick_scheduler(watcher_state, webhook_threads)
         except Exception as e:
             log(f"Daemon scheduler error: {e}")
 
-        STOP_EVENT.wait(5)
+        STOP_EVENT.wait(sleep_sec)
     try:
         if read_daemon_pid() == os.getpid():
             os.unlink(PID_FILE)
