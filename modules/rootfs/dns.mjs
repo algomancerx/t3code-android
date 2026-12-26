@@ -20,7 +20,14 @@ const VALID_ORDERS = new Set(['ipv4first', 'ipv6first', 'verbatim']);
 const DNS_CACHE_MAX = 256;
 const DNS_CACHE_MIN_TTL_MS = 1_000;
 const DNS_CACHE_MAX_TTL_MS = 60_000;
+const DNS_NEGATIVE_CACHE_TTL_MS = 5_000;
 const IFACE_CACHE_TTL_MS = 2_000;
+const DEFAULT_TIMEOUT_MS = 1_000;
+const MIN_TIMEOUT_MS = 250;
+const MAX_TIMEOUT_MS = 30_000;
+const DEFAULT_TRIES = 1;
+const MAX_TRIES = 5;
+const FAMILY_GRACE_MS = 50;
 const normalizeHost = (name) => name.toLowerCase().replace(/\.$/, '');
 
 function fastValidateOptions(options, isPromise) {
@@ -48,9 +55,22 @@ function fastValidateOptions(options, isPromise) {
 
 export function readDnsConfig(resolvText, hostsText = '') {
   const servers = [];
+  let timeout = DEFAULT_TIMEOUT_MS;
+  let tries = DEFAULT_TRIES;
   for (const line of resolvText.split(/\r?\n/u)) {
-    const match = /^\s*nameserver\s+(\S+)/u.exec(line.replace(/[#;].*$/u, ''));
+    const clean = line.replace(/[#;].*$/u, '');
+    const match = /^\s*nameserver\s+(\S+)/u.exec(clean);
     if (match && !servers.includes(match[1])) servers.push(match[1]);
+    if (/^\s*options\s+/u.test(clean)) {
+      const timeoutMatch = /\btimeout:(\d+)/u.exec(clean);
+      if (timeoutMatch) {
+        timeout = Math.min(MAX_TIMEOUT_MS, Math.max(MIN_TIMEOUT_MS, Number(timeoutMatch[1]) * 1000));
+      }
+      const attemptsMatch = /\battempts:(\d+)/u.exec(clean);
+      if (attemptsMatch) {
+        tries = Math.min(MAX_TRIES, Math.max(1, Number(attemptsMatch[1])));
+      }
+    }
   }
   if (!servers.length) throw new Error('proot DNS: resolv.conf has no nameserver');
   const hosts = new Map();
@@ -65,7 +85,7 @@ export function readDnsConfig(resolvText, hostsText = '') {
       hosts.set(key, entries);
     }
   }
-  return { servers, hosts };
+  return { servers, hosts, options: { timeout, tries } };
 }
 
 function lookupError(hostname, causes) {
@@ -79,6 +99,7 @@ export function createLookup({ resolvConf, hostsFile, Resolver = dns.Resolver, w
   let current;
   let configurationError;
   const answerCache = cache ? new Map() : null;
+  const inFlight = new Map();
   let ifaceCache = null;
   const useTtlOption = cache && Resolver === dns.Resolver;
   const cachePut = (key, value) => {
@@ -92,17 +113,19 @@ export function createLookup({ resolvConf, hostsFile, Resolver = dns.Resolver, w
     try {
       const config = readDnsConfig(fs.readFileSync(resolvConf, 'utf8'), fs.readFileSync(hostsFile, 'utf8'));
       const resolver = () => {
-        const instance = new Resolver({ timeout: 2000, tries: 2 });
+        const instance = new Resolver(config.options);
         instance.setServers(config.servers);
         return instance;
       };
       current = { ...config, resolvers: { 4: resolver(), 6: resolver() } };
       configurationError = undefined;
       answerCache?.clear();
+      inFlight.clear();
       ifaceCache = null;
     } catch (error) {
       configurationError = error;
       answerCache?.clear();
+      inFlight.clear();
       ifaceCache = null;
       if (!current) throw error;
     }
@@ -148,6 +171,8 @@ export function createLookup({ resolvConf, hostsFile, Resolver = dns.Resolver, w
       const available = availableFamilies();
       if (available !== null) families = families.filter((value) => available.has(value));
     }
+    const order = options.order ?? (options.verbatim === undefined ? dns.getDefaultResultOrder()
+      : options.verbatim ? 'verbatim' : 'ipv4first');
     const normalized = normalizeHost(hostname);
     const hostEntries = snapshot.hosts.get(normalized);
     const failures = [];
@@ -177,36 +202,93 @@ export function createLookup({ resolvConf, hostsFile, Resolver = dns.Resolver, w
         else resolver[method](asciiName, onReply);
       });
       const cacheResponse = (cacheKey, response) => {
-        if (answerCache && current === snapshot && !response.error && response.answers.length && response.ttlMs > 0) {
+        if (!answerCache || current !== snapshot) return;
+        if (!response.error && response.answers.length && response.ttlMs > 0) {
           cachePut(cacheKey, {
             answers: response.answers.map(({ address, family }) => ({ address, family })),
             expiresAt: Date.now() + response.ttlMs,
             elapsedExpiresAt: performance.now() + response.ttlMs,
           });
+        } else if (response.error && NOT_FOUND.has(response.error.code)) {
+          cachePut(cacheKey, {
+            error: response.error,
+            answers: [],
+            expiresAt: Date.now() + DNS_NEGATIVE_CACHE_TTL_MS,
+            elapsedExpiresAt: performance.now() + DNS_NEGATIVE_CACHE_TTL_MS,
+          });
         }
       };
-      const now = answerCache ? Date.now() : 0;
-      const elapsed = answerCache ? performance.now() : 0;
-      const responses = await Promise.all(families.map(async (value) => {
-        const cacheKey = answerCache ? `${value}:${normalized}` : '';
+      const queryFamily = (value) => {
+        const cacheKey = `${value}:${normalized}`;
         if (answerCache) {
           const hit = answerCache.get(cacheKey);
           if (hit !== undefined) {
+            const now = Date.now();
+            const elapsed = performance.now();
             if (now < hit.expiresAt && elapsed < hit.elapsedExpiresAt) {
-              return { error: null, answers: hit.answers.map(({ address, family }) => ({ address, family })), ttlMs: 0 };
+              return Promise.resolve(hit.error
+                ? { error: hit.error, answers: [], ttlMs: 0 }
+                : { error: null, answers: hit.answers.map(({ address, family }) => ({ address, family })), ttlMs: 0 });
             }
             answerCache.delete(cacheKey);
           }
         }
-        const response = await query(value, snapshot.resolvers[value]);
-        cacheResponse(cacheKey, response);
-        return response;
-      }));
-      if (snapshot.servers.length > 1 && !responses.some((response) => response.answers.length)) {
+        const existing = inFlight.get(cacheKey);
+        if (existing && existing.snapshot === snapshot) return existing.promise;
+        const promise = query(value, snapshot.resolvers[value]).then((response) => {
+          cacheResponse(cacheKey, response);
+          return response;
+        }).finally(() => {
+          if (inFlight.get(cacheKey)?.promise === promise) inFlight.delete(cacheKey);
+        });
+        inFlight.set(cacheKey, { snapshot, promise });
+        return promise;
+      };
+      const responses = new Array(families.length);
+      if (families.length <= 1) {
+        for (let i = 0; i < families.length; i++) responses[i] = await queryFamily(families[i]);
+      } else {
+        const wantsAll = Boolean(options.all) || (mapped && Boolean(hints & dns.ALL));
+        const preferredFamily = mapped ? 6 : (order === 'ipv6first' ? 6 : (order === 'ipv4first' ? 4 : 0));
+        await new Promise((done) => {
+          let settled = 0;
+          let finished = false;
+          let graceTimer = null;
+          const finish = () => {
+            if (finished) return;
+            finished = true;
+            if (graceTimer !== null) {
+              clearTimeout(graceTimer);
+              graceTimer = null;
+            }
+            done();
+          };
+          const scheduleGrace = () => {
+            if (graceTimer !== null || finished) return;
+            graceTimer = setTimeout(finish, FAMILY_GRACE_MS);
+            graceTimer.unref?.();
+          };
+          families.forEach((value, index) => {
+            queryFamily(value).then((response) => {
+              if (finished) return;
+              responses[index] = response;
+              settled++;
+              if (settled === families.length) return finish();
+              if (!response.error && response.answers.length) {
+                if (!wantsAll && (preferredFamily === 0 || value === preferredFamily)) {
+                  return finish();
+                }
+                scheduleGrace();
+              }
+            });
+          });
+        });
+      }
+      if (snapshot.servers.length > 1 && !responses.some((response) => response?.answers.length)) {
         await Promise.all(families.map(async (value, index) => {
-          if (responses[index].error?.code !== 'EREFUSED') return;
+          if (responses[index]?.error?.code !== 'EREFUSED') return;
           for (const server of snapshot.servers) {
-            const resolver = new Resolver({ timeout: 2000, tries: 2 });
+            const resolver = new Resolver(snapshot.options);
             resolver.setServers([server]);
             const response = await query(value, resolver);
             responses[index] = response;
@@ -215,8 +297,8 @@ export function createLookup({ resolvConf, hostsFile, Resolver = dns.Resolver, w
           }
         }));
       }
-      for (const response of responses) if (response.error) failures.push(response.error);
-      answers = responses.flatMap((response) => response.answers);
+      for (const response of responses) if (response?.error) failures.push(response.error);
+      answers = responses.flatMap((response) => response ? response.answers : []);
     }
     if (mapped) {
       const ipv6 = answers.filter((entry) => entry.family === 6);
@@ -225,8 +307,6 @@ export function createLookup({ resolvConf, hostsFile, Resolver = dns.Resolver, w
         address: `::ffff:${entry.address}`, family: 6,
       })) : [])];
     }
-    const order = options.order ?? (options.verbatim === undefined ? dns.getDefaultResultOrder()
-      : options.verbatim ? 'verbatim' : 'ipv4first');
     if (order !== 'verbatim') answers.sort((a, b) => order === 'ipv6first' ? b.family - a.family : a.family - b.family);
     if (!answers.length) throw lookupError(hostname, failures);
     return answers;
