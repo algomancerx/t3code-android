@@ -261,10 +261,10 @@ public final class CoreProcessSupervisor {
                 if (logBuffer != null) {
                     logBuffer.appendLine(safeLine);
                 }
-                CoreLogWriter.writeLine(log, safeLine);
+                CoreLogWriter.writePreRedactedLine(log, safeLine);
                 openUrlWatcher.handleStreamLine(line);
                 if (coreEventWatcher != null) {
-                    coreEventWatcher.handleStreamLine(line);
+                    coreEventWatcher.handlePreRedactedStreamLine(safeLine);
                 }
             }
         } catch (Exception e) {

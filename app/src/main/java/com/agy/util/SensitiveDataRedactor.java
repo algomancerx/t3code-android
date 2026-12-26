@@ -50,7 +50,7 @@ public final class SensitiveDataRedactor {
 
     /** Redacts full URL paths and sensitive token fields embedded in arbitrary log text. */
     public static String redactLine(String line) {
-        if (line == null || line.isEmpty()) {
+        if (line == null || line.isEmpty() || !mayContainSensitiveData(line)) {
             return line;
         }
         Matcher urls = URL.matcher(line);
@@ -62,5 +62,22 @@ public final class SensitiveDataRedactor {
         String redacted = SECRET_FIELD.matcher(output.toString()).replaceAll("$1<redacted>");
         redacted = SENSITIVE_HEADER.matcher(redacted).replaceAll("$1<redacted>");
         return BEARER.matcher(redacted).replaceAll("$1<redacted>");
+    }
+
+    /** Fast single-pass pre-check so plain lines skip all regex/Matcher allocations. */
+    private static boolean mayContainSensitiveData(String line) {
+        int len = line.length();
+        for (int i = 0; i < len; i++) {
+            char c = line.charAt(i);
+            if (c == ':' || c == '=') {
+                return true;
+            }
+            if ((c == 'b' || c == 'B') && i + 6 < len
+                    && line.regionMatches(true, i, "bearer", 0, 6)
+                    && Character.isWhitespace(line.charAt(i + 6))) {
+                return true;
+            }
+        }
+        return false;
     }
 }

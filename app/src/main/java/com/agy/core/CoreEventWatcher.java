@@ -74,7 +74,19 @@ public final class CoreEventWatcher {
             return;
         }
         try {
-            String safeLine = SensitiveDataRedactor.redactLine(rawLine).trim();
+            handlePreRedactedStreamLine(SensitiveDataRedactor.redactLine(rawLine));
+        } catch (Throwable t) {
+            Log.w(TAG, "event watcher line error: " + t.getMessage());
+        }
+    }
+
+    /** Inspects one already-redacted line from core stdout/stderr without re-running redaction. */
+    public void handlePreRedactedStreamLine(String redactedLine) {
+        if (redactedLine == null || redactedLine.isEmpty()) {
+            return;
+        }
+        try {
+            String safeLine = redactedLine.trim();
             if (safeLine.isEmpty()) {
                 return;
             }

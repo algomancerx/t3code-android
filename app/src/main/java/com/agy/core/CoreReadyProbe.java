@@ -42,7 +42,11 @@ public final class CoreReadyProbe {
             connection.connect();
 
             int responseCode = connection.getResponseCode();
-            return responseCode >= 200 && responseCode < 400;
+            if (responseCode >= 200 && responseCode < 400) {
+                return true;
+            }
+            ProcessUtils.sleep(RETRY_SLEEP_MS);
+            return false;
         } catch (Exception notReady) {
             ProcessUtils.sleep(RETRY_SLEEP_MS);
             return false;
