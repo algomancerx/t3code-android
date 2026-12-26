@@ -1,8 +1,10 @@
 package com.agy.log;
 
 import org.json.JSONArray;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.LinkedList;
+import java.util.Arrays;
+import java.util.Iterator;
 import java.util.List;
 
 /**
@@ -12,7 +14,7 @@ public final class CommandHistory {
 
     public static final int DEFAULT_CAPACITY = 100;
     private final int capacity;
-    private final LinkedList<CommandRecord> history = new LinkedList<>();
+    private final ArrayDeque<CommandRecord> history;
 
     public CommandHistory() {
         this(DEFAULT_CAPACITY);
@@ -20,24 +22,32 @@ public final class CommandHistory {
 
     public CommandHistory(int capacity) {
         this.capacity = Math.max(10, capacity);
+        this.history = new ArrayDeque<>(this.capacity);
     }
 
     public synchronized void record(CommandRecord record) {
         if (record == null) return;
-        if (history.size() >= capacity) {
-            history.removeFirst();
+        while (history.size() >= capacity) {
+            history.pollFirst();
         }
         history.addLast(record);
     }
 
     public synchronized List<CommandRecord> getRecent(int maxCount) {
-        int count = Math.min(Math.max(1, maxCount), history.size());
-        int start = history.size() - count;
-        List<CommandRecord> list = new ArrayList<>(count);
-        for (int i = start; i < history.size(); i++) {
-            list.add(history.get(i));
+        int size = history.size();
+        int count = Math.min(Math.max(1, maxCount), size);
+        if (count == 0) {
+            return new ArrayList<>(0);
         }
-        return list;
+        if (count == size) {
+            return new ArrayList<>(history);
+        }
+        CommandRecord[] tail = new CommandRecord[count];
+        Iterator<CommandRecord> it = history.descendingIterator();
+        for (int i = count - 1; i >= 0 && it.hasNext(); i--) {
+            tail[i] = it.next();
+        }
+        return new ArrayList<>(Arrays.asList(tail));
     }
 
     public synchronized CommandRecord getById(String id) {
