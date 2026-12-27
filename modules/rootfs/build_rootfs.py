@@ -55,9 +55,9 @@ NODE_SHA256 = "2c80687029b236cb3db838be270e061391b6cee0bf32ac9aa303a3f15c405152"
 TERMUX_REPO = "https://packages.termux.dev/apt/termux-main"
 TERMUX_DEBS = {
     "proot": (
-        "5.1.107.105",
-        f"{TERMUX_REPO}/pool/main/p/proot/proot_5.1.107.105_aarch64.deb",
-        "da329490a50b9708d3be17357013cb3cd1c20b84c1849b51d437cb19ea2b1439",
+        "5.1.107.106",
+        f"{TERMUX_REPO}/pool/main/p/proot/proot_5.1.107.106_aarch64.deb",
+        "0ac16044ed235e085e9f18ad834ae96220ef46d60a81449b60a65aa18de7c5fa",
     ),
     "libtalloc": (
         "2.6.0",
