@@ -133,23 +133,73 @@
     (document.head || document.documentElement).appendChild(style);
   }
 
+  // Keep conversation timeline scrolled to bottom when soft keyboard opens or typing near bottom
+  function getTimelineScroller() {
+    return document.querySelector('[data-chat-canvas] .messages-timeline-scroll, [data-chat-canvas]');
+  }
+
+  function scrollTimelineToBottom(onlyIfNearBottom) {
+    if (window.innerWidth > 767) return;
+    var scroller = getTimelineScroller();
+    if (!scroller || scroller.scrollHeight <= scroller.clientHeight) return;
+    if (onlyIfNearBottom) {
+      var distFromBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+      if (distFromBottom > 240) return;
+    }
+    scroller.scrollTop = scroller.scrollHeight;
+  }
+
+  function scheduleScrollTimelineToBottom() {
+    if (window.innerWidth > 767) return;
+    scrollTimelineToBottom(false);
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(function () { scrollTimelineToBottom(false); });
+    }
+    setTimeout(function () { scrollTimelineToBottom(false); }, 120);
+    setTimeout(function () { scrollTimelineToBottom(false); }, 280);
+  }
+
   // Sync visualViewport resize (soft keyboard) to --android-ime-height & data-t3-ime-open
+  var prevImeOpen = false;
   if (window.visualViewport) {
     var syncViewport = function () {
       var ime = Math.max(0, window.innerHeight - window.visualViewport.height);
       document.documentElement.style.setProperty('--android-ime-height', ime + 'px');
       var imeOpen = ime > 80;
       document.documentElement.setAttribute('data-t3-ime-open', imeOpen ? '1' : '0');
-      if (imeOpen && document.activeElement && document.activeElement.closest
-          && document.activeElement.closest('.composer-tiptap.ProseMirror')) {
+      var inComposer = Boolean(
+        document.activeElement && document.activeElement.closest
+        && document.activeElement.closest('.composer-tiptap.ProseMirror')
+      );
+      if (imeOpen && inComposer) {
+        if (!prevImeOpen) {
+          scheduleScrollTimelineToBottom();
+        } else {
+          scrollTimelineToBottom(true);
+        }
         try {
           document.activeElement.scrollIntoView({ block: 'nearest' });
         } catch (_) {}
       }
+      prevImeOpen = imeOpen;
     };
     window.visualViewport.addEventListener('resize', syncViewport);
     syncViewport();
   }
+
+  document.addEventListener('focusin', function (e) {
+    if (window.innerWidth > 767) return;
+    if (e.target && e.target.closest && e.target.closest('.composer-tiptap.ProseMirror')) {
+      scheduleScrollTimelineToBottom();
+    }
+  }, true);
+
+  document.addEventListener('input', function (e) {
+    if (window.innerWidth > 767) return;
+    if (e.target && e.target.closest && e.target.closest('.composer-tiptap.ProseMirror')) {
+      scrollTimelineToBottom(true);
+    }
+  }, true);
 
   // Route & state helpers for low-overhead DOM passes
   var pairingSettled = false;
