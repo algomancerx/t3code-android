@@ -62,7 +62,6 @@ public class MainActivity extends Activity
 
     private static final String TAG = "MainActivity";
     public static final String EXTRA_SHARED_PAYLOAD_JSON = "com.agy.EXTRA_SHARED_PAYLOAD_JSON";
-    private static final int REQUEST_STORAGE = 100;
     private static final int REQUEST_FILE_CHOOSER = 1002;
     private static final int REQUEST_RECORD_AUDIO = 1003;
     private static final long SPLASH_TIMEOUT_MS = 60000;
@@ -239,7 +238,6 @@ public class MainActivity extends Activity
         handleSharedIntent(getIntent());
 
         splashDeadline = System.currentTimeMillis() + SPLASH_TIMEOUT_MS;
-        requestStoragePermissions();
 
         if (earlyServiceError != null) {
             showFatalError(earlyServiceError);
@@ -645,39 +643,23 @@ public class MainActivity extends Activity
 
     @Override
     public void onBackPressed() {
-        if (!BackNavigator.handle(webViewHost != null ? webViewHost.getWebView() : null)) {
+        final WebView wv = webViewHost != null ? webViewHost.getWebView() : null;
+        if (wv == null) {
             super.onBackPressed();
+            return;
         }
+        wv.evaluateJavascript(
+                "(function(){return window.__t3HandleBack ? window.__t3HandleBack() : false;})()",
+                value -> {
+                    if ("true".equals(value)) {
+                        return;
+                    }
+                    if (!BackNavigator.handle(wv)) {
+                        MainActivity.super.onBackPressed();
+                    }
+                });
     }
 
-    private void requestStoragePermissions() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            try {
-                if (!android.os.Environment.isExternalStorageManager()) {
-                    Intent intent = new Intent(
-                            android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
-                    intent.setData(Uri.parse("package:" + getPackageName()));
-                    startActivity(intent);
-                }
-            } catch (Exception e) {
-                try {
-                    startActivity(new Intent(
-                            android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
-                } catch (Exception ignored) {
-                }
-            }
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            if (checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)
-                    != PackageManager.PERMISSION_GRANTED
-                    || checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                    != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(new String[]{
-                        android.Manifest.permission.READ_EXTERNAL_STORAGE,
-                        android.Manifest.permission.WRITE_EXTERNAL_STORAGE
-                }, REQUEST_STORAGE);
-            }
-        }
-    }
 
     @Override
     public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> callback,

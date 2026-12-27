@@ -138,7 +138,14 @@
     var syncViewport = function () {
       var ime = Math.max(0, window.innerHeight - window.visualViewport.height);
       document.documentElement.style.setProperty('--android-ime-height', ime + 'px');
-      document.documentElement.setAttribute('data-t3-ime-open', ime > 80 ? '1' : '0');
+      var imeOpen = ime > 80;
+      document.documentElement.setAttribute('data-t3-ime-open', imeOpen ? '1' : '0');
+      if (imeOpen && document.activeElement && document.activeElement.closest
+          && document.activeElement.closest('.composer-tiptap.ProseMirror')) {
+        try {
+          document.activeElement.scrollIntoView({ block: 'nearest' });
+        } catch (_) {}
+      }
     };
     window.visualViewport.addEventListener('resize', syncViewport);
     syncViewport();
@@ -703,6 +710,29 @@
       }
     }
   }
+
+  // Android back-button hook for two-level mobile Settings navigation
+  window.__t3HandleBack = function () {
+    if (window.innerWidth > 767) return false;
+    var shell = document.querySelector('[data-t3-settings-shell="1"]');
+    if (!shell) return false;
+    var view = shell.getAttribute('data-t3-settings-view');
+    if (view === 'detail') {
+      shell.setAttribute('data-t3-settings-view', 'menu');
+      return true;
+    }
+    if (view === 'menu') {
+      var closeBtn = shell.querySelector('.t3-mob-settings-close');
+      if (closeBtn) {
+        closeBtn.click();
+        return true;
+      }
+      var esc = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true });
+      document.dispatchEvent(esc);
+      return true;
+    }
+    return false;
+  };
 
   // Keep bottom-pinned composer, pairing-flash guard & provider installers active across SPA route changes
   var uiRafId = 0;

@@ -35,7 +35,7 @@ public final class LogExporter {
 
     public static String collectDiagnostics(Context context) {
         StringBuilder sb = new StringBuilder();
-        sb.append("=== Antigravity Diagnostics ===\n");
+        sb.append("=== T3 Code Diagnostics ===\n");
         sb.append("Timestamp: ").append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date())).append("\n");
         String verName = RuntimeConfig.APP_VERSION_NAME;
         long verCode = RuntimeConfig.APP_VERSION_CODE;
@@ -99,7 +99,7 @@ public final class LogExporter {
             String report = collectDiagnostics(context);
             ClipboardManager cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm != null) {
-                ClipData clip = ClipData.newPlainText("Antigravity Logs", report);
+                ClipData clip = ClipData.newPlainText("T3 Code Logs", report);
                 cm.setPrimaryClip(clip);
                 Toast.makeText(context, "Logs copied to clipboard", Toast.LENGTH_SHORT).show();
             }
@@ -118,7 +118,7 @@ public final class LogExporter {
 
             File downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
             if (downloadsDir != null && (downloadsDir.exists() || downloadsDir.mkdirs())) {
-                File target = new File(downloadsDir, "antigravity-core.log");
+                File target = new File(downloadsDir, "t3code-core.log");
                 try (OutputStreamWriter writer = new OutputStreamWriter(new FileOutputStream(target), UTF8)) {
                     writer.write(report);
                     savedFile = target;
@@ -127,7 +127,7 @@ public final class LogExporter {
             }
 
             if (savedFile == null) {
-                File direct = new File(Environment.getExternalStorageDirectory(), "Download/antigravity-core.log");
+                File direct = new File(Environment.getExternalStorageDirectory(), "Download/t3code-core.log");
                 try (OutputStreamWriter writer = new OutputStreamWriter(new FileOutputStream(direct), UTF8)) {
                     writer.write(report);
                     savedFile = direct;
@@ -138,7 +138,7 @@ public final class LogExporter {
             if (savedFile == null) {
                 File appExternal = context.getExternalFilesDir(null);
                 if (appExternal != null && (appExternal.exists() || appExternal.mkdirs())) {
-                    File target = new File(appExternal, "antigravity-core.log");
+                    File target = new File(appExternal, "t3code-core.log");
                     try (OutputStreamWriter writer = new OutputStreamWriter(new FileOutputStream(target), UTF8)) {
                         writer.write(report);
                         savedFile = target;
@@ -155,7 +155,7 @@ public final class LogExporter {
 
             Intent sendIntent = new Intent(Intent.ACTION_SEND);
             sendIntent.setType("text/plain");
-            sendIntent.putExtra(Intent.EXTRA_SUBJECT, "Antigravity Logs");
+            sendIntent.putExtra(Intent.EXTRA_SUBJECT, "T3 Code Logs");
             if (report.length() < MAX_LOG_BYTES) {
                 sendIntent.putExtra(Intent.EXTRA_TEXT, report);
             }

@@ -2,6 +2,9 @@ package com.agy.ui.extra;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.graphics.Bitmap;
 import android.graphics.Typeface;
@@ -28,6 +31,7 @@ import android.webkit.WebViewClient;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import com.agy.util.SensitiveDataRedactor;
 
@@ -85,6 +89,21 @@ public final class LocalPreviewDialog extends Dialog {
         urlView.setTypeface(Typeface.MONOSPACE);
         urlView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         urlView.setGravity(Gravity.CENTER_VERTICAL);
+        urlView.setContentDescription("Tap to copy URL");
+        urlView.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                CharSequence current = urlView.getText();
+                if (current == null || current.length() == 0) {
+                    return;
+                }
+                ClipboardManager cm = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null) {
+                    cm.setPrimaryClip(ClipData.newPlainText("Preview URL", current));
+                    Toast.makeText(activity, "URL copied", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
         LinearLayout.LayoutParams urlParams = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
         toolbar.addView(urlView, urlParams);
