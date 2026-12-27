@@ -29,6 +29,10 @@ public final class PopupWindowHandler {
     public boolean handle(WebView parent, boolean isDialog, boolean isUserGesture,
                           Message resultMsg) {
         Log.i(TAG, "onCreateWindow isDialog=" + isDialog + " isUserGesture=" + isUserGesture);
+        if (resultMsg == null || !(resultMsg.obj instanceof WebView.WebViewTransport)) {
+            Log.w(TAG, "ignoring window.open with missing WebViewTransport");
+            return false;
+        }
         final WebView popup = new WebView(context);
         popup.getSettings().setJavaScriptEnabled(true);
         popup.setWebViewClient(new WebViewClient() {

@@ -128,6 +128,20 @@
       '  [data-t3-settings-shell="1"][data-t3-settings-view="detail"] [data-t3-settings-main="1"] [data-t3-mob-full-btn="1"] {',
       '    width: 100% !important; margin-left: 0 !important; margin-right: 0 !important;',
       '  }',
+      '  .t3-mob-scroll-bottom {',
+      '    position: fixed; right: 16px; bottom: calc(104px + env(safe-area-inset-bottom, 0px));',
+      '    z-index: 40; width: 44px; height: 44px; border-radius: 9999px;',
+      '    border: 1px solid var(--border, rgba(128,128,128,0.28));',
+      '    background: var(--background, #101010); color: var(--foreground, currentColor);',
+      '    box-shadow: 0 4px 12px rgba(0,0,0,0.25), 0 1px 3px rgba(0,0,0,0.18);',
+      '    display: inline-flex; align-items: center; justify-content: center;',
+      '    font-size: 18px; line-height: 1; cursor: pointer;',
+      '    opacity: 0; pointer-events: none; transform: translateY(8px);',
+      '    transition: opacity 150ms ease-out, transform 150ms ease-out;',
+      '  }',
+      '  .t3-mob-scroll-bottom.is-visible { opacity: 1; pointer-events: auto; transform: translateY(0); }',
+      '  .t3-mob-scroll-bottom:active { transform: scale(0.95); }',
+      '  html[data-t3-ime-open="1"] .t3-mob-scroll-bottom { opacity: 0 !important; pointer-events: none !important; }',
       '}'
     ].join('\n');
     (document.head || document.documentElement).appendChild(style);
@@ -968,6 +982,12 @@
   }, true);
 
   // 5. Gboard / native clipboard image paste into TipTap (.ProseMirror)
+  function hapticTick() {
+    try {
+      if (navigator && typeof navigator.vibrate === 'function') navigator.vibrate(8);
+    } catch (_) {}
+  }
+
   window.__t3PasteBlob = function (base64, mimeType, fileName) {
     try {
       var bin = atob(base64);
@@ -985,8 +1005,146 @@
       target.dispatchEvent(evt);
     } catch (_) {}
   };
+  // Alias expected by AgyWebView / ClipboardImageReader
+  window.__agDeliverPastedImage = window.__t3PasteBlob;
 
-  // 6. Swipe right on home screen empty area to open conversation history / sidebar
+  // 5b. Android Share Sheet payload bridge into TipTap composer
+  window.__agDeliverSharedPayload = function (payload) {
+    if (!payload) return;
+    var parts = [];
+    if (payload.subject && String(payload.subject).trim()) {
+      parts.push(String(payload.subject).trim());
+    }
+    if (payload.text && String(payload.text).trim()) {
+      parts.push(String(payload.text).trim());
+    }
+    if (Array.isArray(payload.files) && payload.files.length > 0) {
+      for (var i = 0; i < payload.files.length; i++) {
+        var f = payload.files[i];
+        if (f && f.path) parts.push(String(f.path));
+        else if (f && f.name) parts.push(String(f.name));
+      }
+    }
+    var combined = parts.join('\n').trim();
+    if (!combined) return;
+    var target = document.querySelector('.composer-tiptap.ProseMirror, .ProseMirror');
+    if (!target) {
+      window.__AG_PENDING_SHARED_PAYLOAD__ = payload;
+      setTimeout(function () {
+        if (window.__AG_PENDING_SHARED_PAYLOAD__ === payload) {
+          window.__AG_PENDING_SHARED_PAYLOAD__ = null;
+          window.__agDeliverSharedPayload(payload);
+        }
+      }, 400);
+      return;
+    }
+    try {
+      target.focus();
+      var dt = new DataTransfer();
+      dt.setData('text/plain', combined);
+      var pasteEvt = new ClipboardEvent('paste', {
+        bubbles: true,
+        cancelable: true,
+        clipboardData: dt
+      });
+      var handled = !target.dispatchEvent(pasteEvt);
+      if (!handled && typeof document.execCommand === 'function') {
+        document.execCommand('insertText', false, combined);
+      }
+    } catch (_) {}
+  };
+  if (window.__AG_PENDING_SHARED_PAYLOAD__) {
+    var pendingShare = window.__AG_PENDING_SHARED_PAYLOAD__;
+    window.__AG_PENDING_SHARED_PAYLOAD__ = null;
+    setTimeout(function () { window.__agDeliverSharedPayload(pendingShare); }, 250);
+  }
+
+  // 5c. Floating "Jump to bottom" pill inside long conversations
+  var scrollBottomBtn = null;
+  var boundTimelineScroller = null;
+  var scrollRafPending = false;
+
+  function ensureScrollBottomBtn() {
+    if (scrollBottomBtn && scrollBottomBtn.isConnected) return scrollBottomBtn;
+    scrollBottomBtn = document.createElement('button');
+    scrollBottomBtn.type = 'button';
+    scrollBottomBtn.className = 't3-mob-scroll-bottom';
+    scrollBottomBtn.setAttribute('aria-label', 'Jump to bottom');
+    scrollBottomBtn.textContent = '\u2193';
+    scrollBottomBtn.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      hapticTick();
+      scrollTimelineToBottom(false);
+    });
+    (document.body || document.documentElement).appendChild(scrollBottomBtn);
+    return scrollBottomBtn;
+  }
+
+  function updateScrollBottomBtn() {
+    scrollRafPending = false;
+    if (window.innerWidth > 767 || isPairingRoute() || findOpenOverlay()) {
+      if (scrollBottomBtn) scrollBottomBtn.classList.remove('is-visible');
+      return;
+    }
+    var scroller = getTimelineScroller();
+    if (!scroller || scroller.scrollHeight <= scroller.clientHeight + 80) {
+      if (scrollBottomBtn) scrollBottomBtn.classList.remove('is-visible');
+      return;
+    }
+    var btn = ensureScrollBottomBtn();
+    var dist = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+    if (dist > 300) {
+      btn.classList.add('is-visible');
+    } else {
+      btn.classList.remove('is-visible');
+    }
+  }
+
+  function attachScrollBottomObserver() {
+    if (window.innerWidth > 767) return;
+    var scroller = getTimelineScroller();
+    if (scroller === boundTimelineScroller) return;
+    if (boundTimelineScroller) {
+      try { boundTimelineScroller.removeEventListener('scroll', onTimelineScroll); } catch (_) {}
+    }
+    boundTimelineScroller = scroller;
+    if (boundTimelineScroller) {
+      boundTimelineScroller.addEventListener('scroll', onTimelineScroll, { passive: true });
+    }
+    updateScrollBottomBtn();
+  }
+
+  function onTimelineScroll() {
+    if (scrollRafPending) return;
+    scrollRafPending = true;
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(updateScrollBottomBtn);
+    } else {
+      updateScrollBottomBtn();
+    }
+  }
+
+  var origRunUiPass = runUiPass;
+  runUiPass = function () {
+    origRunUiPass();
+    attachScrollBottomObserver();
+    updateScrollBottomBtn();
+  };
+  setTimeout(attachScrollBottomObserver, 300);
+
+  // Subtle haptic feedback on Settings row & install button taps
+  document.addEventListener('click', function (e) {
+    if (window.innerWidth > 767 || !e.target || !e.target.closest) return;
+    if (e.target.closest('[data-t3-mob-row="1"], .t3-mob-install-btn')) {
+      hapticTick();
+    }
+  }, true);
+
+  // 6. Swipe gestures:
+  //    - Settings Detail: swipe right -> back to Settings Menu
+  //    - Home empty area: swipe right -> open sidebar; swipe down -> dismiss keyboard
+  //    - Conversation left band (40..120px): swipe right -> open sidebar
   function findSidebarTrigger() {
     var direct = document.querySelector(
       'button[data-sidebar="trigger"], button[aria-label*="sidebar" i], button[aria-label*="thread" i], button[aria-label*="history" i], button[aria-label*="menu" i]'
@@ -1008,46 +1166,84 @@
   var swipeStartX = 0;
   var swipeStartY = 0;
   var swipeStartTime = 0;
-  var swipeActive = false;
+  var swipeMode = ''; // 'settings' | 'home' | 'convo-edge' | ''
   var SWIPE_EDGE_GUARD_PX = 40;
-  var SWIPE_MIN_DX_PX = 60;
+  var SWIPE_CONVO_BAND_MAX_PX = 120;
+  var SWIPE_MIN_DIST_PX = 60;
   var SWIPE_MAX_DURATION_MS = 600;
   var SWIPE_IGNORE_SELECTOR =
     '.composer-tiptap, .ProseMirror, [data-chat-composer-form], [data-chat-composer-stack], ' +
-    'textarea, input, select, button, a, [role="button"], [role="dialog"], [aria-modal="true"], ' +
-    '[data-t3-settings-shell="1"], pre, code, [data-terminal], .xterm';
+    'textarea, input, select, button, a, [role="button"], [role="slider"], [role="dialog"], ' +
+    '[aria-modal="true"], pre, code, [data-terminal], .xterm';
 
   document.addEventListener('touchstart', function (e) {
-    swipeActive = false;
+    swipeMode = '';
     if (window.innerWidth > 767 || !e.touches || e.touches.length !== 1) return;
-    if (!isRootHomeRoute() || isPairingRoute() || findOpenOverlay()) return;
+    if (isPairingRoute()) return;
     var target = e.target;
     if (target && target.closest && target.closest(SWIPE_IGNORE_SELECTOR)) return;
     var t = e.touches[0];
     if (t.clientX < SWIPE_EDGE_GUARD_PX || t.clientX > window.innerWidth - SWIPE_EDGE_GUARD_PX) return;
+
+    var settingsShell = document.querySelector('[data-t3-settings-shell="1"][data-t3-settings-view="detail"]');
+    if (settingsShell) {
+      swipeMode = 'settings';
+    } else if (findOpenOverlay()) {
+      return;
+    } else if (isRootHomeRoute()) {
+      swipeMode = 'home';
+    } else if (t.clientX <= SWIPE_CONVO_BAND_MAX_PX) {
+      swipeMode = 'convo-edge';
+    } else {
+      return;
+    }
+
     swipeStartX = t.clientX;
     swipeStartY = t.clientY;
     swipeStartTime = Date.now();
-    swipeActive = true;
   }, { passive: true });
 
   document.addEventListener('touchend', function (e) {
-    if (!swipeActive) return;
-    swipeActive = false;
+    if (!swipeMode) return;
+    var mode = swipeMode;
+    swipeMode = '';
     if (!e.changedTouches || e.changedTouches.length === 0) return;
     var t = e.changedTouches[0];
     var dx = t.clientX - swipeStartX;
     var dy = t.clientY - swipeStartY;
     var dt = Date.now() - swipeStartTime;
     if (dt > SWIPE_MAX_DURATION_MS) return;
-    if (dx < SWIPE_MIN_DX_PX || Math.abs(dy) > Math.abs(dx) * 0.55) return;
+
+    // Swipe down on home empty area -> dismiss keyboard
+    if (mode === 'home' && dy >= SWIPE_MIN_DIST_PX && Math.abs(dx) <= Math.abs(dy) * 0.55) {
+      var ae = document.activeElement;
+      if (ae && typeof ae.blur === 'function') {
+        hapticTick();
+        try { ae.blur(); } catch (_) {}
+      }
+      return;
+    }
+
+    // Horizontal swipe right
+    if (dx < SWIPE_MIN_DIST_PX || Math.abs(dy) > Math.abs(dx) * 0.55) return;
+
+    if (mode === 'settings') {
+      var shell = document.querySelector('[data-t3-settings-shell="1"][data-t3-settings-view="detail"]');
+      if (shell) {
+        hapticTick();
+        shell.setAttribute('data-t3-settings-view', 'menu');
+      }
+      return;
+    }
+
     var trigger = findSidebarTrigger();
     if (trigger) {
+      hapticTick();
       try { trigger.click(); } catch (_) {}
     }
   }, { passive: true });
 
   document.addEventListener('touchcancel', function () {
-    swipeActive = false;
+    swipeMode = '';
   }, { passive: true });
 })();

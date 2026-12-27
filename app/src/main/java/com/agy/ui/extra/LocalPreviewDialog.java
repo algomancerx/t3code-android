@@ -6,6 +6,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -108,9 +109,13 @@ public final class LocalPreviewDialog extends Dialog {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
         toolbar.addView(urlView, urlParams);
 
+        TextView openBtn = makeToolbarButton(activity, "\u2197", btnBg, btnPressedBg, textColor);
+        openBtn.setContentDescription("Open in browser");
+        toolbar.addView(openBtn, toolbarBtnParams(activity, 8, 0));
+
         TextView closeBtn = makeToolbarButton(activity, "\u2715", btnBg, btnPressedBg, textColor);
         closeBtn.setContentDescription("Close preview");
-        toolbar.addView(closeBtn, toolbarBtnParams(activity, 8, 0));
+        toolbar.addView(closeBtn, toolbarBtnParams(activity, 4, 0));
 
         // Progress bar
         progressBar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
@@ -158,6 +163,21 @@ public final class LocalPreviewDialog extends Dialog {
             @Override
             public void onClick(View v) {
                 previewWebView.reload();
+            }
+        });
+        openBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                CharSequence current = urlView.getText();
+                if (current == null || current.length() == 0) {
+                    return;
+                }
+                try {
+                    Intent viewIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(current.toString()));
+                    activity.startActivity(viewIntent);
+                } catch (Exception e) {
+                    Toast.makeText(activity, "No browser available", Toast.LENGTH_SHORT).show();
+                }
             }
         });
         closeBtn.setOnClickListener(new View.OnClickListener() {

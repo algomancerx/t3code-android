@@ -63,6 +63,8 @@ public class MainActivity extends Activity
 
     private static final String TAG = "MainActivity";
     public static final String EXTRA_SHARED_PAYLOAD_JSON = "com.agy.EXTRA_SHARED_PAYLOAD_JSON";
+    private static final String ACTION_SHORTCUT_NEW_THREAD = "com.t3code.SHORTCUT_NEW_THREAD";
+    private static final String ACTION_SHORTCUT_SETTINGS = "com.t3code.SHORTCUT_SETTINGS";
     private static final int REQUEST_FILE_CHOOSER = 1002;
     private static final int REQUEST_RECORD_AUDIO = 1003;
     private static final long SPLASH_TIMEOUT_MS = 180000;
@@ -95,6 +97,7 @@ public class MainActivity extends Activity
     private int loadedGeneration = -1;
     private long splashDeadline;
     private long lastBackPressMs = 0L;
+    private String pendingShortcutAction = null;
     private final List<String> pendingSharedPayloads = new ArrayList<>();
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -238,6 +241,8 @@ public class MainActivity extends Activity
         };
         VoiceForegroundService.setStateListener(voiceServiceStateListener);
 
+        installDynamicShortcuts();
+        handleShortcutIntent(getIntent());
         handleSharedIntent(getIntent());
 
         splashDeadline = System.currentTimeMillis() + SPLASH_TIMEOUT_MS;
@@ -307,6 +312,7 @@ public class MainActivity extends Activity
         if (!pendingSharedPayloads.isEmpty()) {
             flushPendingSharedPayloads();
         }
+        flushPendingShortcutAction();
     }
 
     /** Called on the main thread when startup_ready.js signals AndroidBridge.onUiReady(). */
@@ -314,6 +320,7 @@ public class MainActivity extends Activity
         StartupPerf.mark("MainActivity.webUiReady");
         uiReady = true;
         flushPendingSharedPayloads();
+        flushPendingShortcutAction();
         if (VoiceForegroundService.isActive()) {
             notifyVoiceServiceStateChanged(true, VoiceForegroundService.isMuted());
         }
@@ -395,6 +402,75 @@ public class MainActivity extends Activity
             oauthManager.openInBrowser(this, url);
         } else {
             new com.agy.oauth.CustomTabLauncher().openInBrowser(this, url);
+        }
+    }
+
+    private void installDynamicShortcuts() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) {
+            return;
+        }
+        try {
+            android.content.pm.ShortcutManager sm = getSystemService(android.content.pm.ShortcutManager.class);
+            if (sm == null) {
+                return;
+            }
+            Intent newThreadIntent = new Intent(this, getClass());
+            newThreadIntent.setAction(ACTION_SHORTCUT_NEW_THREAD);
+            newThreadIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+
+            Intent settingsIntent = new Intent(this, getClass());
+            settingsIntent.setAction(ACTION_SHORTCUT_SETTINGS);
+            settingsIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+
+            android.content.pm.ShortcutInfo newThread = new android.content.pm.ShortcutInfo.Builder(this, "new_thread")
+                    .setShortLabel("New Thread")
+                    .setLongLabel("Start a new thread")
+                    .setIntent(newThreadIntent)
+                    .build();
+            android.content.pm.ShortcutInfo settings = new android.content.pm.ShortcutInfo.Builder(this, "settings")
+                    .setShortLabel("Settings")
+                    .setLongLabel("Open Settings")
+                    .setIntent(settingsIntent)
+                    .build();
+            sm.setDynamicShortcuts(java.util.Arrays.asList(newThread, settings));
+        } catch (Throwable t) {
+            Log.w(TAG, "failed registering dynamic shortcuts: " + t.getMessage());
+        }
+    }
+
+    private void handleShortcutIntent(Intent intent) {
+        if (intent == null) {
+            return;
+        }
+        String action = intent.getAction();
+        if (!ACTION_SHORTCUT_NEW_THREAD.equals(action) && !ACTION_SHORTCUT_SETTINGS.equals(action)) {
+            return;
+        }
+        intent.setAction(Intent.ACTION_MAIN);
+        pendingShortcutAction = action;
+        if (uiReady) {
+            flushPendingShortcutAction();
+        }
+    }
+
+    private void flushPendingShortcutAction() {
+        if (pendingShortcutAction == null) {
+            return;
+        }
+        WebView wv = webViewHost != null ? webViewHost.getWebView() : null;
+        if (wv == null) {
+            return;
+        }
+        String action = pendingShortcutAction;
+        pendingShortcutAction = null;
+        if (ACTION_SHORTCUT_NEW_THREAD.equals(action)) {
+            wv.evaluateJavascript(
+                    "(function(){window.history.pushState({},'','/');window.dispatchEvent(new PopStateEvent('popstate'));})();",
+                    null);
+        } else if (ACTION_SHORTCUT_SETTINGS.equals(action)) {
+            wv.evaluateJavascript(
+                    "(function(){var b=document.querySelector('a[href*=\"settings\" i],button[aria-label*=\"settings\" i]');if(b){b.click();}else{window.history.pushState({},'','/settings');window.dispatchEvent(new PopStateEvent('popstate'));}})();",
+                    null);
         }
     }
 
@@ -591,6 +667,7 @@ public class MainActivity extends Activity
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        handleShortcutIntent(intent);
         handleSharedIntent(intent);
     }
 
