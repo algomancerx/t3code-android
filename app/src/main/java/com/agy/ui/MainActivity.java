@@ -701,7 +701,6 @@ public class MainActivity extends Activity
     @Override
     protected void onStop() {
         super.onStop();
-        com.agy.theme.LauncherIconSwitcher.onAppBackgrounded(this);
     }
 
     @Override
@@ -721,9 +720,6 @@ public class MainActivity extends Activity
         ThemeRefresher.refresh(this, themeManager, rootLayout, splash, webViewHost);
         if (extraKeysBar != null && themeManager != null) {
             extraKeysBar.applyTheme(themeManager.isDark());
-        }
-        if (themeManager != null) {
-            com.agy.theme.LauncherIconSwitcher.scheduleSwitch(themeManager.isDark());
         }
         if (webViewHost != null && webViewHost.getWebView() != null) {
             String resolved = themeManager != null ? themeManager.getTheme() : "light";
@@ -761,7 +757,9 @@ public class MainActivity extends Activity
         long now = System.currentTimeMillis();
         if (now - lastBackPressMs < BACK_EXIT_WINDOW_MS) {
             lastBackPressMs = 0L;
-            super.onBackPressed();
+            if (!moveTaskToBack(true)) {
+                super.onBackPressed();
+            }
             return;
         }
         lastBackPressMs = now;

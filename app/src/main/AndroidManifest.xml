@@ -63,22 +63,23 @@
         android:theme="@style/AppTheme">
 
         <!--
-          MainActivity is NOT the launcher: the LAUNCHER intent-filter lives on
-          two REAL launcher activities (Duolingo-style dynamic icon). Only one
-          is enabled at a time; ThemeManager.applyLauncherIcon() toggles them to
-          match the persisted theme. LauncherDarkActivity is enabled by default
-          so a fresh install has exactly one launcher entry. Real activities
-          (not activity-alias) are required so the OS starting window reads the
-          per-theme SplashTheme and the system splash background follows the
-          in-app theme instead of the system day/night.
+          MainActivity is the single permanent LAUNCHER activity so Android never
+          disables the running root activity of the task (which kills the task
+          and removes it from Recents on Android 15 / OxygenOS).
         -->
         <activity
             android:name="com.agy.ui.MainActivity"
-            android:exported="false"
+            android:enabled="true"
+            android:exported="true"
             android:theme="@style/SplashTheme"
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode|density"
-            android:windowSoftInputMode="adjustResize" />
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
 
         <!-- No wildcard deep-link intent-filter on MainActivity: OAuth browser
              callbacks stay untouched. DeepLinkActivity handles only
@@ -98,6 +99,8 @@
             </intent-filter>
         </activity>
 
+        <!-- Retained without LAUNCHER filters so stale shortcuts/intents targeting
+             legacy dynamic launcher activities still open cleanly. -->
         <activity
             android:name="com.agy.ui.launcher.LauncherDarkActivity"
             android:enabled="true"
@@ -108,16 +111,11 @@
             android:label="@string/app_name"
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode|density"
-            android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name="com.agy.ui.launcher.LauncherLightActivity"
-            android:enabled="false"
+            android:enabled="true"
             android:exported="true"
             android:theme="@style/SplashThemeLight"
             android:icon="@mipmap/ic_launcher_light"
@@ -125,12 +123,7 @@
             android:label="@string/app_name"
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode|density"
-            android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name="com.agy.ui.ShareReceiverActivity"
