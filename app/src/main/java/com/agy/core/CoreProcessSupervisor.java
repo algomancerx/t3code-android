@@ -216,7 +216,7 @@ public final class CoreProcessSupervisor {
                 return false;
             }
             if (CoreReadyProbe.probeOnce(appContext, port)) {
-                long pairDeadline = System.currentTimeMillis() + 10_000L;
+                long pairDeadline = System.currentTimeMillis() + 3_000L;
                 while (CoreRuntimeState.pairingUrl == null && !stopping && ProcessUtils.isAlive(proc)
                         && System.currentTimeMillis() < pairDeadline) {
                     ProcessUtils.sleep(50);

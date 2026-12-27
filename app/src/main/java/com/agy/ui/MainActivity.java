@@ -64,7 +64,7 @@ public class MainActivity extends Activity
     public static final String EXTRA_SHARED_PAYLOAD_JSON = "com.agy.EXTRA_SHARED_PAYLOAD_JSON";
     private static final int REQUEST_FILE_CHOOSER = 1002;
     private static final int REQUEST_RECORD_AUDIO = 1003;
-    private static final long SPLASH_TIMEOUT_MS = 60000;
+    private static final long SPLASH_TIMEOUT_MS = 180000;
     private static final long POLL_STARTUP_INTERVAL_MS = 50;
     private static final long POLL_READY_INTERVAL_MS = 1000;
 
