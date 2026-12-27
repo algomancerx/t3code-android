@@ -71,16 +71,33 @@
       '    padding: 0 0 calc(24px + env(safe-area-inset-bottom, 0px)) 0 !important;',
       '    overflow-y: auto !important; overflow-x: hidden !important;',
       '    display: flex !important; flex-direction: column !important; align-items: stretch !important;',
+      '    gap: 0 !important; scrollbar-width: thin;',
       '  }',
-      '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] button,',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] button:not(.t3-mob-settings-close),',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] [role="tab"],',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] a {',
-      '    width: 100% !important; min-height: 52px !important; height: auto !important;',
-      '    padding: 12px 16px !important; margin: 0 !important; border-radius: 0 !important;',
+      '    width: calc(100% - 32px) !important; min-height: 56px !important; height: auto !important;',
+      '    padding: 12px 16px !important; margin: 0 16px !important; border-radius: 0 !important;',
       '    display: flex !important; flex-direction: row !important; align-items: center !important;',
       '    justify-content: flex-start !important; gap: 12px !important;',
-      '    border-bottom: 1px solid var(--border, rgba(128,128,128,0.18)) !important; text-align: left !important;',
-      '    box-sizing: border-box !important; transition: background-color 140ms ease !important;',
+      '    background: var(--card, rgba(128,128,128,0.08)) !important;',
+      '    border: none !important;',
+      '    border-bottom: 1px solid var(--border, rgba(128,128,128,0.14)) !important; text-align: left !important;',
+      '    box-sizing: border-box !important; transition: transform 120ms ease-out, background-color 140ms ease !important;',
+      '  }',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] [data-t3-mob-row="1"]:active {',
+      '    transform: scale(0.985) !important;',
+      '    background: var(--muted, rgba(128,128,128,0.18)) !important;',
+      '  }',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] [data-t3-mob-row="1"][aria-selected="true"],',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] [data-t3-mob-row="1"][data-state="active"] {',
+      '    background: var(--muted, rgba(128,128,128,0.14)) !important;',
+      '  }',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] .t3-mob-row-first {',
+      '    margin-top: 12px !important; border-top-left-radius: 12px !important; border-top-right-radius: 12px !important;',
+      '  }',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] .t3-mob-row-last {',
+      '    border-bottom-left-radius: 12px !important; border-bottom-right-radius: 12px !important; border-bottom: none !important;',
       '  }',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] svg {',
       '    width: 18px !important; height: 18px !important; flex-shrink: 0 !important;',
@@ -88,31 +105,39 @@
       '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] .sr-only { display: none !important; }',
       '  .t3-mob-settings-menu-hdr {',
       '    position: sticky; top: 0; z-index: 10; display: flex; align-items: center;',
-      '    justify-content: space-between; min-height: 52px; padding: 12px 16px;',
-      '    background: var(--background, #101010); border-bottom: 1px solid var(--border, rgba(128,128,128,0.22));',
-      '    font-size: 17px; font-weight: 600; letter-spacing: -0.01em; color: var(--foreground, currentColor);',
+      '    justify-content: space-between; min-height: 56px; padding: 12px 16px;',
+      '    background: color-mix(in srgb, var(--background, #101010) 88%, transparent);',
+      '    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);',
+      '    border-bottom: 1px solid var(--border, rgba(128,128,128,0.18));',
+      '    font-size: 18px; font-weight: 600; letter-spacing: -0.015em; color: var(--foreground, currentColor);',
       '    box-sizing: border-box;',
       '  }',
       '  .t3-mob-settings-close {',
       '    width: 44px !important; min-height: 44px !important; height: 44px !important;',
-      '    padding: 0 !important; border: none !important; border-radius: 8px !important;',
+      '    padding: 0 !important; border: none !important; border-radius: 12px !important;',
       '    background: transparent !important; color: var(--muted-foreground, #71717a) !important;',
-      '    font-size: 18px !important; line-height: 1 !important;',
       '    display: inline-flex !important; align-items: center !important; justify-content: center !important;',
       '    cursor: pointer !important; transition: transform 120ms ease-out, background-color 140ms ease !important;',
       '  }',
-      '  .t3-mob-settings-close:active { transform: scale(0.97) !important; }',
+      '  .t3-mob-settings-close:active { transform: scale(0.95) !important; background: var(--muted, rgba(128,128,128,0.14)) !important; }',
       '  .t3-mob-settings-label { flex: 1 1 auto; font-size: 15px; font-weight: 500; color: var(--foreground, currentColor); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
-      '  .t3-mob-settings-chev { color: var(--muted-foreground, #71717a); font-size: 18px; line-height: 1; margin-left: auto; flex-shrink: 0; }',
+      '  .t3-mob-settings-chev { color: var(--muted-foreground, #71717a); display: inline-flex; align-items: center; margin-left: auto; flex-shrink: 0; opacity: 0.7; }',
       '  .t3-mob-settings-back {',
       '    display: inline-flex; align-items: center; gap: 4px; padding: 8px 12px 8px 8px;',
-      '    margin-right: 12px; border-radius: 8px; border: 1px solid var(--border, rgba(128,128,128,0.28));',
+      '    margin-right: 12px; border-radius: 12px; border: none;',
       '    background: var(--muted, rgba(128,128,128,0.14)); color: var(--foreground, currentColor);',
       '    font-size: 13px; font-weight: 500; line-height: 1.2;',
       '    cursor: pointer; min-height: 44px !important; flex-shrink: 0;',
       '    transition: transform 120ms ease-out, background-color 140ms ease;',
       '  }',
       '  .t3-mob-settings-back:active { transform: scale(0.97); }',
+      '  /* Slim scrollbars, isolated code scrolling, and subtle active composer focus ring */',
+      '  [data-chat-canvas] .messages-timeline-scroll, [data-t3-settings-main="1"] { scrollbar-width: thin; }',
+      '  [data-chat-canvas] pre { overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }',
+      '  [data-chat-composer-form]:focus-within {',
+      '    box-shadow: 0 0 0 2px rgba(37,99,235,0.35), 0 4px 16px rgba(0,0,0,0.12) !important;',
+      '    transition: box-shadow 150ms ease-out !important;',
+      '  }',
       '  .t3-mob-install-btn { transition: transform 120ms ease-out, opacity 140ms ease, background-color 140ms ease; }',
       '  .t3-mob-install-btn:active { transform: scale(0.97); }',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] .t3-mob-settings-back { display: none !important; }',
@@ -707,7 +732,7 @@
       closeBtn.type = 'button';
       closeBtn.className = 't3-mob-settings-close';
       closeBtn.setAttribute('aria-label', 'Close settings');
-      closeBtn.textContent = '\u2715';
+      closeBtn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
       closeBtn.addEventListener('click', function (ev) {
         ev.preventDefault();
         ev.stopPropagation();
@@ -724,11 +749,13 @@
       rail.insertBefore(mHdr, rail.firstChild);
     }
 
-    // Enhance every rail button into a native-style full-width list row (icon + label + chevron)
+    // Enhance every rail button into a native-style inset grouped card row (icon + label + SVG chevron)
     var items = rail.querySelectorAll('button, [role="tab"], a');
+    var rowItems = [];
     for (var b = 0; b < items.length; b++) {
       var item = items[b];
       if (item.classList.contains('t3-mob-settings-close')) continue;
+      rowItems.push(item);
       if (item.getAttribute('data-t3-mob-row') === '1') continue;
       item.setAttribute('data-t3-mob-row', '1');
       var label = extractSettingsItemLabel(item, b);
@@ -737,20 +764,24 @@
       lblSpan.textContent = label;
       var chevSpan = document.createElement('span');
       chevSpan.className = 't3-mob-settings-chev';
-      chevSpan.textContent = '\u203A';
+      chevSpan.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>';
       item.appendChild(lblSpan);
       item.appendChild(chevSpan);
       item.addEventListener('click', function () {
         shell.setAttribute('data-t3-settings-view', 'detail');
       });
     }
+    for (var ri = 0; ri < rowItems.length; ri++) {
+      rowItems[ri].classList.toggle('t3-mob-row-first', ri === 0);
+      rowItems[ri].classList.toggle('t3-mob-row-last', ri === rowItems.length - 1);
+    }
 
-    // Inject "< Settings" back button in the detail header bar
+    // Inject SVG back button in the detail header bar
     if (!headerEl.querySelector('.t3-mob-settings-back')) {
       var backBtn = document.createElement('button');
       backBtn.type = 'button';
       backBtn.className = 't3-mob-settings-back';
-      backBtn.textContent = '\u2039 Settings';
+      backBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg><span>Settings</span>';
       backBtn.addEventListener('click', function (ev) {
         ev.preventDefault();
         ev.stopPropagation();
@@ -1070,7 +1101,7 @@
     scrollBottomBtn.type = 'button';
     scrollBottomBtn.className = 't3-mob-scroll-bottom';
     scrollBottomBtn.setAttribute('aria-label', 'Jump to bottom');
-    scrollBottomBtn.textContent = '\u2193';
+    scrollBottomBtn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>';
     scrollBottomBtn.addEventListener('click', function (ev) {
       ev.preventDefault();
       ev.stopPropagation();
@@ -1101,6 +1132,7 @@
     }
   }
 
+  var boundTimelineResizeObs = null;
   function attachScrollBottomObserver() {
     if (window.innerWidth > 767) return;
     var scroller = getTimelineScroller();
@@ -1108,12 +1140,57 @@
     if (boundTimelineScroller) {
       try { boundTimelineScroller.removeEventListener('scroll', onTimelineScroll); } catch (_) {}
     }
+    if (boundTimelineResizeObs) {
+      try { boundTimelineResizeObs.disconnect(); } catch (_) {}
+      boundTimelineResizeObs = null;
+    }
     boundTimelineScroller = scroller;
     if (boundTimelineScroller) {
       boundTimelineScroller.addEventListener('scroll', onTimelineScroll, { passive: true });
+      if (typeof MutationObserver === 'function') {
+        boundTimelineResizeObs = new MutationObserver(onTimelineScroll);
+        boundTimelineResizeObs.observe(boundTimelineScroller, { childList: true, subtree: true, characterData: true });
+      }
     }
     updateScrollBottomBtn();
   }
+
+  // Live theme sync: push T3 Web UI light/dark changes to Android status/nav bars & ExtraKeysBar
+  var lastReportedVisualTheme = '';
+  function detectPaintedTheme() {
+    var html = document.documentElement;
+    if (html) {
+      if (html.classList.contains('dark') || html.getAttribute('data-theme') === 'dark') return 'dark';
+      if (html.classList.contains('light') || html.getAttribute('data-theme') === 'light') return 'light';
+    }
+    try {
+      var bodyBg = window.getComputedStyle(document.body).backgroundColor || '';
+      var m = bodyBg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/);
+      if (m && (m[4] === undefined || parseFloat(m[4]) > 0.1)) {
+        var lum = (0.299 * +m[1] + 0.587 * +m[2] + 0.114 * +m[3]) / 255;
+        return lum < 0.5 ? 'dark' : 'light';
+      }
+    } catch (_) {}
+    return '';
+  }
+  function syncVisualThemeToNative() {
+    if (!bridge || typeof bridge.onVisualThemeChanged !== 'function') return;
+    var visual = detectPaintedTheme();
+    if (!visual || visual === lastReportedVisualTheme) return;
+    lastReportedVisualTheme = visual;
+    window.__AG_RESOLVED_THEME__ = visual;
+    try { bridge.onVisualThemeChanged(visual); } catch (_) {}
+  }
+  var themeObs = new MutationObserver(function () {
+    setTimeout(syncVisualThemeToNative, 40);
+  });
+  if (document.documentElement) {
+    themeObs.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class', 'style', 'data-theme', 'data-color-scheme']
+    });
+  }
+  setTimeout(syncVisualThemeToNative, 200);
 
   function onTimelineScroll() {
     if (scrollRafPending) return;

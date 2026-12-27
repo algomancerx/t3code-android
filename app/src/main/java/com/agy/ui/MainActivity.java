@@ -336,6 +336,17 @@ public class MainActivity extends Activity
         updateExtraKeysBarVisibility();
     }
 
+    public void onVisualThemeApplied(boolean dark) {
+        if (extraKeysBar != null) {
+            extraKeysBar.applyTheme(dark);
+        }
+        if (rootLayout != null) {
+            rootLayout.setBackgroundColor(dark
+                    ? com.agy.theme.ThemeColors.COLOR_DARK
+                    : com.agy.theme.ThemeColors.COLOR_LIGHT);
+        }
+    }
+
     private void updateExtraKeysBarVisibility() {
         if (extraKeysBar != null) {
             boolean show = extraKeysEnabled && terminalActive;

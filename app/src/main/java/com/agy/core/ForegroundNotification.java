@@ -3,7 +3,9 @@ package com.agy.core;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.app.Service;
+import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 
@@ -50,10 +52,26 @@ public final class ForegroundNotification {
         Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? new Notification.Builder(service, CHANNEL_ID)
                 : new Notification.Builder(service);
+        Intent launchIntent = service.getPackageManager()
+                .getLaunchIntentForPackage(service.getPackageName());
+        if (launchIntent == null) {
+            launchIntent = new Intent(service, com.agy.ui.MainActivity.class);
+        }
+        launchIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            piFlags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+        PendingIntent contentIntent = PendingIntent.getActivity(
+                service, 0, launchIntent, piFlags);
+
         return builder
                 .setContentTitle("T3 Code")
                 .setContentText(status)
                 .setSmallIcon(icon)
+                .setContentIntent(contentIntent)
                 .setOngoing(true)
                 .build();
     }
