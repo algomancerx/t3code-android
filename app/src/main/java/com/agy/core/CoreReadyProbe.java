@@ -13,7 +13,7 @@ import java.net.URL;
 /** One-shot HTTP probe of the embedded T3 Code loopback origin. */
 public final class CoreReadyProbe {
 
-    public static final long READY_TIMEOUT_MS = 60000;
+    public static final long READY_TIMEOUT_MS = 120000;
     /** Re-probe gap while the core boots. */
     private static final long RETRY_SLEEP_MS = 60;
 
