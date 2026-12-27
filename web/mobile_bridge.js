@@ -935,4 +935,69 @@
       target.dispatchEvent(evt);
     } catch (_) {}
   };
+
+  // 6. Swipe right on home screen empty area to open conversation history / sidebar
+  function findSidebarTrigger() {
+    var direct = document.querySelector(
+      'button[data-sidebar="trigger"], button[aria-label*="sidebar" i], button[aria-label*="thread" i], button[aria-label*="history" i], button[aria-label*="menu" i]'
+    );
+    if (direct && direct.offsetParent !== null) return direct;
+    var hdrs = document.querySelectorAll('header');
+    for (var h = 0; h < hdrs.length; h++) {
+      var btns = hdrs[h].querySelectorAll('button');
+      for (var i = 0; i < btns.length; i++) {
+        var r = btns[i].getBoundingClientRect();
+        if (r.width > 0 && r.width <= 60 && r.left < 80 && r.top < 100) {
+          return btns[i];
+        }
+      }
+    }
+    return null;
+  }
+
+  var swipeStartX = 0;
+  var swipeStartY = 0;
+  var swipeStartTime = 0;
+  var swipeActive = false;
+  var SWIPE_EDGE_GUARD_PX = 40;
+  var SWIPE_MIN_DX_PX = 60;
+  var SWIPE_MAX_DURATION_MS = 600;
+  var SWIPE_IGNORE_SELECTOR =
+    '.composer-tiptap, .ProseMirror, [data-chat-composer-form], [data-chat-composer-stack], ' +
+    'textarea, input, select, button, a, [role="button"], [role="dialog"], [aria-modal="true"], ' +
+    '[data-t3-settings-shell="1"], pre, code, [data-terminal], .xterm';
+
+  document.addEventListener('touchstart', function (e) {
+    swipeActive = false;
+    if (window.innerWidth > 767 || !e.touches || e.touches.length !== 1) return;
+    if (!isRootHomeRoute() || isPairingRoute() || findOpenOverlay()) return;
+    var target = e.target;
+    if (target && target.closest && target.closest(SWIPE_IGNORE_SELECTOR)) return;
+    var t = e.touches[0];
+    if (t.clientX < SWIPE_EDGE_GUARD_PX || t.clientX > window.innerWidth - SWIPE_EDGE_GUARD_PX) return;
+    swipeStartX = t.clientX;
+    swipeStartY = t.clientY;
+    swipeStartTime = Date.now();
+    swipeActive = true;
+  }, { passive: true });
+
+  document.addEventListener('touchend', function (e) {
+    if (!swipeActive) return;
+    swipeActive = false;
+    if (!e.changedTouches || e.changedTouches.length === 0) return;
+    var t = e.changedTouches[0];
+    var dx = t.clientX - swipeStartX;
+    var dy = t.clientY - swipeStartY;
+    var dt = Date.now() - swipeStartTime;
+    if (dt > SWIPE_MAX_DURATION_MS) return;
+    if (dx < SWIPE_MIN_DX_PX || Math.abs(dy) > Math.abs(dx) * 0.55) return;
+    var trigger = findSidebarTrigger();
+    if (trigger) {
+      try { trigger.click(); } catch (_) {}
+    }
+  }, { passive: true });
+
+  document.addEventListener('touchcancel', function () {
+    swipeActive = false;
+  }, { passive: true });
 })();
