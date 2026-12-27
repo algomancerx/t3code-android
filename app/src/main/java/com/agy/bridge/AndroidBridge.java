@@ -108,8 +108,18 @@ public final class AndroidBridge {
     }
 
     @JavascriptInterface
-    public void onVisualThemeChanged(String visual) {
+    public void onVisualThemeChanged(final String visual) {
         themeBridge.onVisualThemeChanged(visual);
+        final boolean dark = "dark".equalsIgnoreCase(visual);
+        final MainActivity act = activityRef != null ? activityRef.get() : MainActivity.activeActivity;
+        if (act != null) {
+            act.runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    act.onVisualThemeApplied(dark);
+                }
+            });
+        }
     }
 
     @JavascriptInterface

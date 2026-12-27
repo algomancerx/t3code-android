@@ -2,6 +2,7 @@ package com.agy.ui.webview;
 
 import android.content.Context;
 import android.webkit.WebView;
+import android.widget.Toast;
 
 import com.agy.bridge.AndroidBridge;
 import com.agy.oauth.OAuthManager;
@@ -112,6 +113,9 @@ public final class WebViewHost {
             @Override
             public void run() {
                 WebSettingsFactory.applyDesktopMode(webView, enabled);
+                Toast.makeText(context,
+                        enabled ? "Switched to Desktop mode" : "Switched to Mobile mode",
+                        Toast.LENGTH_SHORT).show();
                 webView.reload();
             }
         });

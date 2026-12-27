@@ -71,16 +71,33 @@
       '    padding: 0 0 calc(24px + env(safe-area-inset-bottom, 0px)) 0 !important;',
       '    overflow-y: auto !important; overflow-x: hidden !important;',
       '    display: flex !important; flex-direction: column !important; align-items: stretch !important;',
+      '    gap: 0 !important; scrollbar-width: thin;',
       '  }',
-      '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] button,',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] button:not(.t3-mob-settings-close),',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] [role="tab"],',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] a {',
-      '    width: 100% !important; min-height: 52px !important; height: auto !important;',
-      '    padding: 12px 16px !important; margin: 0 !important; border-radius: 0 !important;',
+      '    width: calc(100% - 32px) !important; min-height: 56px !important; height: auto !important;',
+      '    padding: 12px 16px !important; margin: 0 16px !important; border-radius: 0 !important;',
       '    display: flex !important; flex-direction: row !important; align-items: center !important;',
       '    justify-content: flex-start !important; gap: 12px !important;',
-      '    border-bottom: 1px solid var(--border, rgba(128,128,128,0.18)) !important; text-align: left !important;',
-      '    box-sizing: border-box !important; transition: background-color 140ms ease !important;',
+      '    background: var(--card, rgba(128,128,128,0.08)) !important;',
+      '    border: none !important;',
+      '    border-bottom: 1px solid var(--border, rgba(128,128,128,0.14)) !important; text-align: left !important;',
+      '    box-sizing: border-box !important; transition: transform 120ms ease-out, background-color 140ms ease !important;',
+      '  }',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] [data-t3-mob-row="1"]:active {',
+      '    transform: scale(0.985) !important;',
+      '    background: var(--muted, rgba(128,128,128,0.18)) !important;',
+      '  }',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] [data-t3-mob-row="1"][aria-selected="true"],',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] [data-t3-mob-row="1"][data-state="active"] {',
+      '    background: var(--muted, rgba(128,128,128,0.14)) !important;',
+      '  }',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] .t3-mob-row-first {',
+      '    margin-top: 12px !important; border-top-left-radius: 12px !important; border-top-right-radius: 12px !important;',
+      '  }',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] .t3-mob-row-last {',
+      '    border-bottom-left-radius: 12px !important; border-bottom-right-radius: 12px !important; border-bottom: none !important;',
       '  }',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] svg {',
       '    width: 18px !important; height: 18px !important; flex-shrink: 0 !important;',
@@ -88,31 +105,39 @@
       '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] .sr-only { display: none !important; }',
       '  .t3-mob-settings-menu-hdr {',
       '    position: sticky; top: 0; z-index: 10; display: flex; align-items: center;',
-      '    justify-content: space-between; min-height: 52px; padding: 12px 16px;',
-      '    background: var(--background, #101010); border-bottom: 1px solid var(--border, rgba(128,128,128,0.22));',
-      '    font-size: 17px; font-weight: 600; letter-spacing: -0.01em; color: var(--foreground, currentColor);',
+      '    justify-content: space-between; min-height: 56px; padding: 12px 16px;',
+      '    background: color-mix(in srgb, var(--background, #101010) 88%, transparent);',
+      '    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);',
+      '    border-bottom: 1px solid var(--border, rgba(128,128,128,0.18));',
+      '    font-size: 18px; font-weight: 600; letter-spacing: -0.015em; color: var(--foreground, currentColor);',
       '    box-sizing: border-box;',
       '  }',
       '  .t3-mob-settings-close {',
       '    width: 44px !important; min-height: 44px !important; height: 44px !important;',
-      '    padding: 0 !important; border: none !important; border-radius: 8px !important;',
+      '    padding: 0 !important; border: none !important; border-radius: 12px !important;',
       '    background: transparent !important; color: var(--muted-foreground, #71717a) !important;',
-      '    font-size: 18px !important; line-height: 1 !important;',
       '    display: inline-flex !important; align-items: center !important; justify-content: center !important;',
       '    cursor: pointer !important; transition: transform 120ms ease-out, background-color 140ms ease !important;',
       '  }',
-      '  .t3-mob-settings-close:active { transform: scale(0.97) !important; }',
+      '  .t3-mob-settings-close:active { transform: scale(0.95) !important; background: var(--muted, rgba(128,128,128,0.14)) !important; }',
       '  .t3-mob-settings-label { flex: 1 1 auto; font-size: 15px; font-weight: 500; color: var(--foreground, currentColor); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
-      '  .t3-mob-settings-chev { color: var(--muted-foreground, #71717a); font-size: 18px; line-height: 1; margin-left: auto; flex-shrink: 0; }',
+      '  .t3-mob-settings-chev { color: var(--muted-foreground, #71717a); display: inline-flex; align-items: center; margin-left: auto; flex-shrink: 0; opacity: 0.7; }',
       '  .t3-mob-settings-back {',
       '    display: inline-flex; align-items: center; gap: 4px; padding: 8px 12px 8px 8px;',
-      '    margin-right: 12px; border-radius: 8px; border: 1px solid var(--border, rgba(128,128,128,0.28));',
+      '    margin-right: 12px; border-radius: 12px; border: none;',
       '    background: var(--muted, rgba(128,128,128,0.14)); color: var(--foreground, currentColor);',
       '    font-size: 13px; font-weight: 500; line-height: 1.2;',
       '    cursor: pointer; min-height: 44px !important; flex-shrink: 0;',
       '    transition: transform 120ms ease-out, background-color 140ms ease;',
       '  }',
       '  .t3-mob-settings-back:active { transform: scale(0.97); }',
+      '  /* Slim scrollbars, isolated code scrolling, and subtle active composer focus ring */',
+      '  [data-chat-canvas] .messages-timeline-scroll, [data-t3-settings-main="1"] { scrollbar-width: thin; }',
+      '  [data-chat-canvas] pre { overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }',
+      '  [data-chat-composer-form]:focus-within {',
+      '    box-shadow: 0 0 0 2px rgba(37,99,235,0.35), 0 4px 16px rgba(0,0,0,0.12) !important;',
+      '    transition: box-shadow 150ms ease-out !important;',
+      '  }',
       '  .t3-mob-install-btn { transition: transform 120ms ease-out, opacity 140ms ease, background-color 140ms ease; }',
       '  .t3-mob-install-btn:active { transform: scale(0.97); }',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] .t3-mob-settings-back { display: none !important; }',
@@ -128,21 +153,92 @@
       '  [data-t3-settings-shell="1"][data-t3-settings-view="detail"] [data-t3-settings-main="1"] [data-t3-mob-full-btn="1"] {',
       '    width: 100% !important; margin-left: 0 !important; margin-right: 0 !important;',
       '  }',
+      '  .t3-mob-scroll-bottom {',
+      '    position: fixed; right: 16px; bottom: calc(104px + env(safe-area-inset-bottom, 0px));',
+      '    z-index: 40; width: 44px; height: 44px; border-radius: 9999px;',
+      '    border: 1px solid var(--border, rgba(128,128,128,0.28));',
+      '    background: var(--background, #101010); color: var(--foreground, currentColor);',
+      '    box-shadow: 0 4px 12px rgba(0,0,0,0.25), 0 1px 3px rgba(0,0,0,0.18);',
+      '    display: inline-flex; align-items: center; justify-content: center;',
+      '    font-size: 18px; line-height: 1; cursor: pointer;',
+      '    opacity: 0; pointer-events: none; transform: translateY(8px);',
+      '    transition: opacity 150ms ease-out, transform 150ms ease-out;',
+      '  }',
+      '  .t3-mob-scroll-bottom.is-visible { opacity: 1; pointer-events: auto; transform: translateY(0); }',
+      '  .t3-mob-scroll-bottom:active { transform: scale(0.95); }',
+      '  html[data-t3-ime-open="1"] .t3-mob-scroll-bottom { opacity: 0 !important; pointer-events: none !important; }',
       '}'
     ].join('\n');
     (document.head || document.documentElement).appendChild(style);
   }
 
+  // Keep conversation timeline scrolled to bottom when soft keyboard opens or typing near bottom
+  function getTimelineScroller() {
+    return document.querySelector('[data-chat-canvas] .messages-timeline-scroll, [data-chat-canvas]');
+  }
+
+  function scrollTimelineToBottom(onlyIfNearBottom) {
+    if (window.innerWidth > 767) return;
+    var scroller = getTimelineScroller();
+    if (!scroller || scroller.scrollHeight <= scroller.clientHeight) return;
+    if (onlyIfNearBottom) {
+      var distFromBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+      if (distFromBottom > 240) return;
+    }
+    scroller.scrollTop = scroller.scrollHeight;
+  }
+
+  function scheduleScrollTimelineToBottom() {
+    if (window.innerWidth > 767) return;
+    scrollTimelineToBottom(false);
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(function () { scrollTimelineToBottom(false); });
+    }
+    setTimeout(function () { scrollTimelineToBottom(false); }, 120);
+    setTimeout(function () { scrollTimelineToBottom(false); }, 280);
+  }
+
   // Sync visualViewport resize (soft keyboard) to --android-ime-height & data-t3-ime-open
+  var prevImeOpen = false;
   if (window.visualViewport) {
     var syncViewport = function () {
       var ime = Math.max(0, window.innerHeight - window.visualViewport.height);
       document.documentElement.style.setProperty('--android-ime-height', ime + 'px');
-      document.documentElement.setAttribute('data-t3-ime-open', ime > 80 ? '1' : '0');
+      var imeOpen = ime > 80;
+      document.documentElement.setAttribute('data-t3-ime-open', imeOpen ? '1' : '0');
+      var inComposer = Boolean(
+        document.activeElement && document.activeElement.closest
+        && document.activeElement.closest('.composer-tiptap.ProseMirror')
+      );
+      if (imeOpen && inComposer) {
+        if (!prevImeOpen) {
+          scheduleScrollTimelineToBottom();
+        } else {
+          scrollTimelineToBottom(true);
+        }
+        try {
+          document.activeElement.scrollIntoView({ block: 'nearest' });
+        } catch (_) {}
+      }
+      prevImeOpen = imeOpen;
     };
     window.visualViewport.addEventListener('resize', syncViewport);
     syncViewport();
   }
+
+  document.addEventListener('focusin', function (e) {
+    if (window.innerWidth > 767) return;
+    if (e.target && e.target.closest && e.target.closest('.composer-tiptap.ProseMirror')) {
+      scheduleScrollTimelineToBottom();
+    }
+  }, true);
+
+  document.addEventListener('input', function (e) {
+    if (window.innerWidth > 767) return;
+    if (e.target && e.target.closest && e.target.closest('.composer-tiptap.ProseMirror')) {
+      scrollTimelineToBottom(true);
+    }
+  }, true);
 
   // Route & state helpers for low-overhead DOM passes
   var pairingSettled = false;
@@ -636,7 +732,7 @@
       closeBtn.type = 'button';
       closeBtn.className = 't3-mob-settings-close';
       closeBtn.setAttribute('aria-label', 'Close settings');
-      closeBtn.textContent = '\u2715';
+      closeBtn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
       closeBtn.addEventListener('click', function (ev) {
         ev.preventDefault();
         ev.stopPropagation();
@@ -653,11 +749,13 @@
       rail.insertBefore(mHdr, rail.firstChild);
     }
 
-    // Enhance every rail button into a native-style full-width list row (icon + label + chevron)
+    // Enhance every rail button into a native-style inset grouped card row (icon + label + SVG chevron)
     var items = rail.querySelectorAll('button, [role="tab"], a');
+    var rowItems = [];
     for (var b = 0; b < items.length; b++) {
       var item = items[b];
       if (item.classList.contains('t3-mob-settings-close')) continue;
+      rowItems.push(item);
       if (item.getAttribute('data-t3-mob-row') === '1') continue;
       item.setAttribute('data-t3-mob-row', '1');
       var label = extractSettingsItemLabel(item, b);
@@ -666,20 +764,24 @@
       lblSpan.textContent = label;
       var chevSpan = document.createElement('span');
       chevSpan.className = 't3-mob-settings-chev';
-      chevSpan.textContent = '\u203A';
+      chevSpan.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>';
       item.appendChild(lblSpan);
       item.appendChild(chevSpan);
       item.addEventListener('click', function () {
         shell.setAttribute('data-t3-settings-view', 'detail');
       });
     }
+    for (var ri = 0; ri < rowItems.length; ri++) {
+      rowItems[ri].classList.toggle('t3-mob-row-first', ri === 0);
+      rowItems[ri].classList.toggle('t3-mob-row-last', ri === rowItems.length - 1);
+    }
 
-    // Inject "< Settings" back button in the detail header bar
+    // Inject SVG back button in the detail header bar
     if (!headerEl.querySelector('.t3-mob-settings-back')) {
       var backBtn = document.createElement('button');
       backBtn.type = 'button';
       backBtn.className = 't3-mob-settings-back';
-      backBtn.textContent = '\u2039 Settings';
+      backBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg><span>Settings</span>';
       backBtn.addEventListener('click', function (ev) {
         ev.preventDefault();
         ev.stopPropagation();
@@ -703,6 +805,85 @@
       }
     }
   }
+
+  function isRootHomeRoute() {
+    var loc = window.location;
+    if (!loc) return true;
+    var p = loc.pathname || '/';
+    var s = loc.search || '';
+    var h = loc.hash || '';
+    return (p === '/' || p === '') && s === '' && (h === '' || h.indexOf('#token=') === 0);
+  }
+
+  function findOpenOverlay() {
+    var selectors = '[role="dialog"], [aria-modal="true"], [data-state="open"][role="menu"], [data-state="open"][role="listbox"]';
+    var list = document.querySelectorAll(selectors);
+    for (var i = list.length - 1; i >= 0; i--) {
+      var el = list[i];
+      if (!el || !el.isConnected) continue;
+      if (el.getAttribute('aria-hidden') === 'true') continue;
+      var r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) return el;
+    }
+    return null;
+  }
+
+  // Android back-button hook: Settings -> overlays/drawers -> SPA history -> home (never abruptly exits a conversation)
+  var spaDepth = 0;
+  window.__t3HandleBack = function () {
+    // 1. Two-level mobile Settings (Detail -> Menu -> Close)
+    if (window.innerWidth <= 767) {
+      var shell = document.querySelector('[data-t3-settings-shell="1"]');
+      if (shell) {
+        var view = shell.getAttribute('data-t3-settings-view');
+        if (view === 'detail') {
+          shell.setAttribute('data-t3-settings-view', 'menu');
+          return true;
+        }
+        if (view === 'menu') {
+          var closeBtn = shell.querySelector('.t3-mob-settings-close');
+          if (closeBtn) {
+            closeBtn.click();
+            return true;
+          }
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+          return true;
+        }
+      }
+    }
+
+    // 2. Dismiss open dialogs, drawers, sheets, or menus before navigating away
+    var overlay = findOpenOverlay();
+    if (overlay) {
+      overlay.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+      return true;
+    }
+
+    // 3. Step back through SPA navigation history tracked via pushState
+    if (spaDepth > 0 && window.history && typeof window.history.back === 'function') {
+      spaDepth = Math.max(0, spaDepth - 1);
+      window.history.back();
+      return true;
+    }
+
+    // 4. If currently inside a conversation or non-home sub-route, return home instead of exiting
+    if (!isRootHomeRoute() && !isPairingRoute()) {
+      if (window.history && window.history.length > 1 && typeof window.history.back === 'function') {
+        window.history.back();
+        return true;
+      }
+      if (window.history && typeof window.history.pushState === 'function') {
+        window.history.pushState({}, '', '/');
+        try {
+          window.dispatchEvent(new PopStateEvent('popstate'));
+        } catch (_) {}
+        return true;
+      }
+    }
+
+    return false;
+  };
 
   // Keep bottom-pinned composer, pairing-flash guard & provider installers active across SPA route changes
   var uiRafId = 0;
@@ -756,7 +937,12 @@
     if (typeof window.history.pushState === 'function') {
       var origPushState = window.history.pushState;
       window.history.pushState = function () {
+        var prevRoute = getCurrentRoute();
         var res = origPushState.apply(this, arguments);
+        var nextRoute = getCurrentRoute();
+        if (nextRoute !== prevRoute && !isPairingRoute()) {
+          spaDepth++;
+        }
         onRouteChange();
         return res;
       };
@@ -770,7 +956,10 @@
       };
     }
   }
-  window.addEventListener('popstate', onRouteChange);
+  window.addEventListener('popstate', function () {
+    if (spaDepth > 0) spaDepth = Math.max(0, spaDepth - 1);
+    onRouteChange();
+  });
   window.addEventListener('hashchange', onRouteChange);
   window.addEventListener('resize', function () {
     lastFallbackEditor = null;
@@ -824,6 +1013,12 @@
   }, true);
 
   // 5. Gboard / native clipboard image paste into TipTap (.ProseMirror)
+  function hapticTick() {
+    try {
+      if (navigator && typeof navigator.vibrate === 'function') navigator.vibrate(8);
+    } catch (_) {}
+  }
+
   window.__t3PasteBlob = function (base64, mimeType, fileName) {
     try {
       var bin = atob(base64);
@@ -841,4 +1036,291 @@
       target.dispatchEvent(evt);
     } catch (_) {}
   };
+  // Alias expected by AgyWebView / ClipboardImageReader
+  window.__agDeliverPastedImage = window.__t3PasteBlob;
+
+  // 5b. Android Share Sheet payload bridge into TipTap composer
+  window.__agDeliverSharedPayload = function (payload) {
+    if (!payload) return;
+    var parts = [];
+    if (payload.subject && String(payload.subject).trim()) {
+      parts.push(String(payload.subject).trim());
+    }
+    if (payload.text && String(payload.text).trim()) {
+      parts.push(String(payload.text).trim());
+    }
+    if (Array.isArray(payload.files) && payload.files.length > 0) {
+      for (var i = 0; i < payload.files.length; i++) {
+        var f = payload.files[i];
+        if (f && f.path) parts.push(String(f.path));
+        else if (f && f.name) parts.push(String(f.name));
+      }
+    }
+    var combined = parts.join('\n').trim();
+    if (!combined) return;
+    var target = document.querySelector('.composer-tiptap.ProseMirror, .ProseMirror');
+    if (!target) {
+      window.__AG_PENDING_SHARED_PAYLOAD__ = payload;
+      setTimeout(function () {
+        if (window.__AG_PENDING_SHARED_PAYLOAD__ === payload) {
+          window.__AG_PENDING_SHARED_PAYLOAD__ = null;
+          window.__agDeliverSharedPayload(payload);
+        }
+      }, 400);
+      return;
+    }
+    try {
+      target.focus();
+      var dt = new DataTransfer();
+      dt.setData('text/plain', combined);
+      var pasteEvt = new ClipboardEvent('paste', {
+        bubbles: true,
+        cancelable: true,
+        clipboardData: dt
+      });
+      var handled = !target.dispatchEvent(pasteEvt);
+      if (!handled && typeof document.execCommand === 'function') {
+        document.execCommand('insertText', false, combined);
+      }
+    } catch (_) {}
+  };
+  if (window.__AG_PENDING_SHARED_PAYLOAD__) {
+    var pendingShare = window.__AG_PENDING_SHARED_PAYLOAD__;
+    window.__AG_PENDING_SHARED_PAYLOAD__ = null;
+    setTimeout(function () { window.__agDeliverSharedPayload(pendingShare); }, 250);
+  }
+
+  // 5c. Floating "Jump to bottom" pill inside long conversations
+  var scrollBottomBtn = null;
+  var boundTimelineScroller = null;
+  var scrollRafPending = false;
+
+  function ensureScrollBottomBtn() {
+    if (scrollBottomBtn && scrollBottomBtn.isConnected) return scrollBottomBtn;
+    scrollBottomBtn = document.createElement('button');
+    scrollBottomBtn.type = 'button';
+    scrollBottomBtn.className = 't3-mob-scroll-bottom';
+    scrollBottomBtn.setAttribute('aria-label', 'Jump to bottom');
+    scrollBottomBtn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>';
+    scrollBottomBtn.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      hapticTick();
+      scrollTimelineToBottom(false);
+    });
+    (document.body || document.documentElement).appendChild(scrollBottomBtn);
+    return scrollBottomBtn;
+  }
+
+  function updateScrollBottomBtn() {
+    scrollRafPending = false;
+    if (window.innerWidth > 767 || isPairingRoute() || findOpenOverlay()) {
+      if (scrollBottomBtn) scrollBottomBtn.classList.remove('is-visible');
+      return;
+    }
+    var scroller = getTimelineScroller();
+    if (!scroller || scroller.scrollHeight <= scroller.clientHeight + 80) {
+      if (scrollBottomBtn) scrollBottomBtn.classList.remove('is-visible');
+      return;
+    }
+    var btn = ensureScrollBottomBtn();
+    var dist = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+    if (dist > 300) {
+      btn.classList.add('is-visible');
+    } else {
+      btn.classList.remove('is-visible');
+    }
+  }
+
+  var boundTimelineResizeObs = null;
+  function attachScrollBottomObserver() {
+    if (window.innerWidth > 767) return;
+    var scroller = getTimelineScroller();
+    if (scroller === boundTimelineScroller) return;
+    if (boundTimelineScroller) {
+      try { boundTimelineScroller.removeEventListener('scroll', onTimelineScroll); } catch (_) {}
+    }
+    if (boundTimelineResizeObs) {
+      try { boundTimelineResizeObs.disconnect(); } catch (_) {}
+      boundTimelineResizeObs = null;
+    }
+    boundTimelineScroller = scroller;
+    if (boundTimelineScroller) {
+      boundTimelineScroller.addEventListener('scroll', onTimelineScroll, { passive: true });
+      if (typeof MutationObserver === 'function') {
+        boundTimelineResizeObs = new MutationObserver(onTimelineScroll);
+        boundTimelineResizeObs.observe(boundTimelineScroller, { childList: true, subtree: true, characterData: true });
+      }
+    }
+    updateScrollBottomBtn();
+  }
+
+  // Live theme sync: push T3 Web UI light/dark changes to Android status/nav bars & ExtraKeysBar
+  var lastReportedVisualTheme = '';
+  function detectPaintedTheme() {
+    var html = document.documentElement;
+    if (html) {
+      if (html.classList.contains('dark') || html.getAttribute('data-theme') === 'dark') return 'dark';
+      if (html.classList.contains('light') || html.getAttribute('data-theme') === 'light') return 'light';
+    }
+    try {
+      var bodyBg = window.getComputedStyle(document.body).backgroundColor || '';
+      var m = bodyBg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/);
+      if (m && (m[4] === undefined || parseFloat(m[4]) > 0.1)) {
+        var lum = (0.299 * +m[1] + 0.587 * +m[2] + 0.114 * +m[3]) / 255;
+        return lum < 0.5 ? 'dark' : 'light';
+      }
+    } catch (_) {}
+    return '';
+  }
+  function syncVisualThemeToNative() {
+    if (!bridge || typeof bridge.onVisualThemeChanged !== 'function') return;
+    var visual = detectPaintedTheme();
+    if (!visual || visual === lastReportedVisualTheme) return;
+    lastReportedVisualTheme = visual;
+    window.__AG_RESOLVED_THEME__ = visual;
+    try { bridge.onVisualThemeChanged(visual); } catch (_) {}
+  }
+  var themeObs = new MutationObserver(function () {
+    setTimeout(syncVisualThemeToNative, 40);
+  });
+  if (document.documentElement) {
+    themeObs.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class', 'style', 'data-theme', 'data-color-scheme']
+    });
+  }
+  setTimeout(syncVisualThemeToNative, 200);
+
+  function onTimelineScroll() {
+    if (scrollRafPending) return;
+    scrollRafPending = true;
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(updateScrollBottomBtn);
+    } else {
+      updateScrollBottomBtn();
+    }
+  }
+
+  var origRunUiPass = runUiPass;
+  runUiPass = function () {
+    origRunUiPass();
+    attachScrollBottomObserver();
+    updateScrollBottomBtn();
+  };
+  setTimeout(attachScrollBottomObserver, 300);
+
+  // Subtle haptic feedback on Settings row & install button taps
+  document.addEventListener('click', function (e) {
+    if (window.innerWidth > 767 || !e.target || !e.target.closest) return;
+    if (e.target.closest('[data-t3-mob-row="1"], .t3-mob-install-btn')) {
+      hapticTick();
+    }
+  }, true);
+
+  // 6. Swipe gestures:
+  //    - Settings Detail: swipe right -> back to Settings Menu
+  //    - Home empty area: swipe right -> open sidebar; swipe down -> dismiss keyboard
+  //    - Conversation left band (40..120px): swipe right -> open sidebar
+  function findSidebarTrigger() {
+    var direct = document.querySelector(
+      'button[data-sidebar="trigger"], button[aria-label*="sidebar" i], button[aria-label*="thread" i], button[aria-label*="history" i], button[aria-label*="menu" i]'
+    );
+    if (direct && direct.offsetParent !== null) return direct;
+    var hdrs = document.querySelectorAll('header');
+    for (var h = 0; h < hdrs.length; h++) {
+      var btns = hdrs[h].querySelectorAll('button');
+      for (var i = 0; i < btns.length; i++) {
+        var r = btns[i].getBoundingClientRect();
+        if (r.width > 0 && r.width <= 60 && r.left < 80 && r.top < 100) {
+          return btns[i];
+        }
+      }
+    }
+    return null;
+  }
+
+  var swipeStartX = 0;
+  var swipeStartY = 0;
+  var swipeStartTime = 0;
+  var swipeMode = ''; // 'settings' | 'home' | 'convo-edge' | ''
+  var SWIPE_EDGE_GUARD_PX = 40;
+  var SWIPE_CONVO_BAND_MAX_PX = 120;
+  var SWIPE_MIN_DIST_PX = 60;
+  var SWIPE_MAX_DURATION_MS = 600;
+  var SWIPE_IGNORE_SELECTOR =
+    '.composer-tiptap, .ProseMirror, [data-chat-composer-form], [data-chat-composer-stack], ' +
+    'textarea, input, select, button, a, [role="button"], [role="slider"], [role="dialog"], ' +
+    '[aria-modal="true"], pre, code, [data-terminal], .xterm';
+
+  document.addEventListener('touchstart', function (e) {
+    swipeMode = '';
+    if (window.innerWidth > 767 || !e.touches || e.touches.length !== 1) return;
+    if (isPairingRoute()) return;
+    var target = e.target;
+    if (target && target.closest && target.closest(SWIPE_IGNORE_SELECTOR)) return;
+    var t = e.touches[0];
+    if (t.clientX < SWIPE_EDGE_GUARD_PX || t.clientX > window.innerWidth - SWIPE_EDGE_GUARD_PX) return;
+
+    var settingsShell = document.querySelector('[data-t3-settings-shell="1"][data-t3-settings-view="detail"]');
+    if (settingsShell) {
+      swipeMode = 'settings';
+    } else if (findOpenOverlay()) {
+      return;
+    } else if (isRootHomeRoute()) {
+      swipeMode = 'home';
+    } else if (t.clientX <= SWIPE_CONVO_BAND_MAX_PX) {
+      swipeMode = 'convo-edge';
+    } else {
+      return;
+    }
+
+    swipeStartX = t.clientX;
+    swipeStartY = t.clientY;
+    swipeStartTime = Date.now();
+  }, { passive: true });
+
+  document.addEventListener('touchend', function (e) {
+    if (!swipeMode) return;
+    var mode = swipeMode;
+    swipeMode = '';
+    if (!e.changedTouches || e.changedTouches.length === 0) return;
+    var t = e.changedTouches[0];
+    var dx = t.clientX - swipeStartX;
+    var dy = t.clientY - swipeStartY;
+    var dt = Date.now() - swipeStartTime;
+    if (dt > SWIPE_MAX_DURATION_MS) return;
+
+    // Swipe down on home empty area -> dismiss keyboard
+    if (mode === 'home' && dy >= SWIPE_MIN_DIST_PX && Math.abs(dx) <= Math.abs(dy) * 0.55) {
+      var ae = document.activeElement;
+      if (ae && typeof ae.blur === 'function') {
+        hapticTick();
+        try { ae.blur(); } catch (_) {}
+      }
+      return;
+    }
+
+    // Horizontal swipe right
+    if (dx < SWIPE_MIN_DIST_PX || Math.abs(dy) > Math.abs(dx) * 0.55) return;
+
+    if (mode === 'settings') {
+      var shell = document.querySelector('[data-t3-settings-shell="1"][data-t3-settings-view="detail"]');
+      if (shell) {
+        hapticTick();
+        shell.setAttribute('data-t3-settings-view', 'menu');
+      }
+      return;
+    }
+
+    var trigger = findSidebarTrigger();
+    if (trigger) {
+      hapticTick();
+      try { trigger.click(); } catch (_) {}
+    }
+  }, { passive: true });
+
+  document.addEventListener('touchcancel', function () {
+    swipeMode = '';
+  }, { passive: true });
 })();

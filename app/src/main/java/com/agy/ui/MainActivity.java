@@ -21,6 +21,7 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.Toast;
 
 import org.json.JSONObject;
 
@@ -62,12 +63,14 @@ public class MainActivity extends Activity
 
     private static final String TAG = "MainActivity";
     public static final String EXTRA_SHARED_PAYLOAD_JSON = "com.agy.EXTRA_SHARED_PAYLOAD_JSON";
-    private static final int REQUEST_STORAGE = 100;
+    private static final String ACTION_SHORTCUT_NEW_THREAD = "com.t3code.SHORTCUT_NEW_THREAD";
+    private static final String ACTION_SHORTCUT_SETTINGS = "com.t3code.SHORTCUT_SETTINGS";
     private static final int REQUEST_FILE_CHOOSER = 1002;
     private static final int REQUEST_RECORD_AUDIO = 1003;
     private static final long SPLASH_TIMEOUT_MS = 180000;
     private static final long POLL_STARTUP_INTERVAL_MS = 50;
     private static final long POLL_READY_INTERVAL_MS = 1000;
+    private static final long BACK_EXIT_WINDOW_MS = 2000;
 
     public static volatile MainActivity activeActivity;
 
@@ -93,6 +96,8 @@ public class MainActivity extends Activity
     private boolean activityResumed = false;
     private int loadedGeneration = -1;
     private long splashDeadline;
+    private long lastBackPressMs = 0L;
+    private String pendingShortcutAction = null;
     private final List<String> pendingSharedPayloads = new ArrayList<>();
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -236,10 +241,11 @@ public class MainActivity extends Activity
         };
         VoiceForegroundService.setStateListener(voiceServiceStateListener);
 
+        installDynamicShortcuts();
+        handleShortcutIntent(getIntent());
         handleSharedIntent(getIntent());
 
         splashDeadline = System.currentTimeMillis() + SPLASH_TIMEOUT_MS;
-        requestStoragePermissions();
 
         if (earlyServiceError != null) {
             showFatalError(earlyServiceError);
@@ -306,6 +312,7 @@ public class MainActivity extends Activity
         if (!pendingSharedPayloads.isEmpty()) {
             flushPendingSharedPayloads();
         }
+        flushPendingShortcutAction();
     }
 
     /** Called on the main thread when startup_ready.js signals AndroidBridge.onUiReady(). */
@@ -313,6 +320,7 @@ public class MainActivity extends Activity
         StartupPerf.mark("MainActivity.webUiReady");
         uiReady = true;
         flushPendingSharedPayloads();
+        flushPendingShortcutAction();
         if (VoiceForegroundService.isActive()) {
             notifyVoiceServiceStateChanged(true, VoiceForegroundService.isMuted());
         }
@@ -326,6 +334,17 @@ public class MainActivity extends Activity
     public void setTerminalActive(boolean active) {
         terminalActive = active;
         updateExtraKeysBarVisibility();
+    }
+
+    public void onVisualThemeApplied(boolean dark) {
+        if (extraKeysBar != null) {
+            extraKeysBar.applyTheme(dark);
+        }
+        if (rootLayout != null) {
+            rootLayout.setBackgroundColor(dark
+                    ? com.agy.theme.ThemeColors.COLOR_DARK
+                    : com.agy.theme.ThemeColors.COLOR_LIGHT);
+        }
     }
 
     private void updateExtraKeysBarVisibility() {
@@ -394,6 +413,75 @@ public class MainActivity extends Activity
             oauthManager.openInBrowser(this, url);
         } else {
             new com.agy.oauth.CustomTabLauncher().openInBrowser(this, url);
+        }
+    }
+
+    private void installDynamicShortcuts() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) {
+            return;
+        }
+        try {
+            android.content.pm.ShortcutManager sm = getSystemService(android.content.pm.ShortcutManager.class);
+            if (sm == null) {
+                return;
+            }
+            Intent newThreadIntent = new Intent(this, getClass());
+            newThreadIntent.setAction(ACTION_SHORTCUT_NEW_THREAD);
+            newThreadIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+
+            Intent settingsIntent = new Intent(this, getClass());
+            settingsIntent.setAction(ACTION_SHORTCUT_SETTINGS);
+            settingsIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+
+            android.content.pm.ShortcutInfo newThread = new android.content.pm.ShortcutInfo.Builder(this, "new_thread")
+                    .setShortLabel("New Thread")
+                    .setLongLabel("Start a new thread")
+                    .setIntent(newThreadIntent)
+                    .build();
+            android.content.pm.ShortcutInfo settings = new android.content.pm.ShortcutInfo.Builder(this, "settings")
+                    .setShortLabel("Settings")
+                    .setLongLabel("Open Settings")
+                    .setIntent(settingsIntent)
+                    .build();
+            sm.setDynamicShortcuts(java.util.Arrays.asList(newThread, settings));
+        } catch (Throwable t) {
+            Log.w(TAG, "failed registering dynamic shortcuts: " + t.getMessage());
+        }
+    }
+
+    private void handleShortcutIntent(Intent intent) {
+        if (intent == null) {
+            return;
+        }
+        String action = intent.getAction();
+        if (!ACTION_SHORTCUT_NEW_THREAD.equals(action) && !ACTION_SHORTCUT_SETTINGS.equals(action)) {
+            return;
+        }
+        intent.setAction(Intent.ACTION_MAIN);
+        pendingShortcutAction = action;
+        if (uiReady) {
+            flushPendingShortcutAction();
+        }
+    }
+
+    private void flushPendingShortcutAction() {
+        if (pendingShortcutAction == null) {
+            return;
+        }
+        WebView wv = webViewHost != null ? webViewHost.getWebView() : null;
+        if (wv == null) {
+            return;
+        }
+        String action = pendingShortcutAction;
+        pendingShortcutAction = null;
+        if (ACTION_SHORTCUT_NEW_THREAD.equals(action)) {
+            wv.evaluateJavascript(
+                    "(function(){window.history.pushState({},'','/');window.dispatchEvent(new PopStateEvent('popstate'));})();",
+                    null);
+        } else if (ACTION_SHORTCUT_SETTINGS.equals(action)) {
+            wv.evaluateJavascript(
+                    "(function(){var b=document.querySelector('a[href*=\"settings\" i],button[aria-label*=\"settings\" i]');if(b){b.click();}else{window.history.pushState({},'','/settings');window.dispatchEvent(new PopStateEvent('popstate'));}})();",
+                    null);
         }
     }
 
@@ -590,6 +678,7 @@ public class MainActivity extends Activity
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        handleShortcutIntent(intent);
         handleSharedIntent(intent);
     }
 
@@ -645,39 +734,40 @@ public class MainActivity extends Activity
 
     @Override
     public void onBackPressed() {
-        if (!BackNavigator.handle(webViewHost != null ? webViewHost.getWebView() : null)) {
-            super.onBackPressed();
+        final WebView wv = webViewHost != null ? webViewHost.getWebView() : null;
+        if (wv == null) {
+            handleExitBackPress();
+            return;
         }
+        wv.evaluateJavascript(
+                "(function(){return window.__t3HandleBack ? window.__t3HandleBack() : false;})()",
+                value -> {
+                    if (isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    if ("true".equals(value)) {
+                        lastBackPressMs = 0L;
+                        return;
+                    }
+                    if (BackNavigator.handle(wv)) {
+                        lastBackPressMs = 0L;
+                        return;
+                    }
+                    handleExitBackPress();
+                });
     }
 
-    private void requestStoragePermissions() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            try {
-                if (!android.os.Environment.isExternalStorageManager()) {
-                    Intent intent = new Intent(
-                            android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
-                    intent.setData(Uri.parse("package:" + getPackageName()));
-                    startActivity(intent);
-                }
-            } catch (Exception e) {
-                try {
-                    startActivity(new Intent(
-                            android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
-                } catch (Exception ignored) {
-                }
-            }
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            if (checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)
-                    != PackageManager.PERMISSION_GRANTED
-                    || checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                    != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(new String[]{
-                        android.Manifest.permission.READ_EXTERNAL_STORAGE,
-                        android.Manifest.permission.WRITE_EXTERNAL_STORAGE
-                }, REQUEST_STORAGE);
-            }
+    private void handleExitBackPress() {
+        long now = System.currentTimeMillis();
+        if (now - lastBackPressMs < BACK_EXIT_WINDOW_MS) {
+            lastBackPressMs = 0L;
+            super.onBackPressed();
+            return;
         }
+        lastBackPressMs = now;
+        Toast.makeText(this, "Press back again to exit", Toast.LENGTH_SHORT).show();
     }
+
 
     @Override
     public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> callback,

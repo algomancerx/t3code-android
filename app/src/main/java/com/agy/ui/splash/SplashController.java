@@ -28,6 +28,9 @@ public final class SplashController {
     private boolean dismissed = false;
     private boolean fatalShown = false;
     private int mode = MODE_LOADING;
+    private String lastTitle;
+    private String lastMessage;
+    private boolean lastRetryable = false;
 
     public SplashController(Context context, ThemeManager theme, FrameLayout root) {
         this.context = context;
@@ -80,7 +83,10 @@ public final class SplashController {
         setVisible();
         if (mode != MODE_TRANSIENT) {
             mode = MODE_TRANSIENT;
-            SplashOverlayHtml.show(view, "Restarting T3 Code", message,
+            lastTitle = "Restarting T3 Code";
+            lastMessage = message;
+            lastRetryable = false;
+            SplashOverlayHtml.show(view, lastTitle, lastMessage,
                     foreground(), background(), false);
         }
     }
@@ -92,10 +98,13 @@ public final class SplashController {
         }
         fatalShown = true;
         mode = MODE_ERROR;
+        lastTitle = "T3 Code failed to start";
+        lastMessage = message;
+        lastRetryable = retryListener != null;
         setVisible();
         SplashRetryBridge.bind(view, context, retryListener);
-        SplashOverlayHtml.show(view, "T3 Code failed to start", message,
-                foreground(), background(), retryListener != null);
+        SplashOverlayHtml.show(view, lastTitle, lastMessage,
+                foreground(), background(), lastRetryable);
     }
 
     /** Called when a fresh ready generation begins; errors can be shown again. */
@@ -140,8 +149,14 @@ public final class SplashController {
     /** Re-render the splash after a theme/configuration change. */
     public void refresh() {
         view.setBackgroundColor(Color.TRANSPARENT);
-        if (mode == MODE_LOADING && !dismissed) {
+        if (dismissed) {
+            return;
+        }
+        if (mode == MODE_LOADING) {
             SplashLoadingHtml.load(view, foreground(), background());
+        } else if ((mode == MODE_ERROR || mode == MODE_TRANSIENT) && lastTitle != null) {
+            SplashOverlayHtml.show(view, lastTitle, lastMessage,
+                    foreground(), background(), lastRetryable);
         }
     }
 

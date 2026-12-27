@@ -2,10 +2,18 @@ package com.agy.ui.extra;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.DialogInterface;
+import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.ClipDrawable;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.net.Uri;
 import android.net.http.SslError;
@@ -28,6 +36,7 @@ import android.webkit.WebViewClient;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import com.agy.util.SensitiveDataRedactor;
 
@@ -49,18 +58,21 @@ public final class LocalPreviewDialog extends Dialog {
         requestWindowFeature(Window.FEATURE_NO_TITLE);
 
         int bgColor = darkTheme ? 0xFF101010 : 0xFFFFFFFF;
-        int barBg = darkTheme ? 0xFF1A1A1A : 0xFFF4F4F5;
-        int dividerColor = darkTheme ? 0xFF2D2D2D : 0xFFE4E4E7;
+        int barBg = darkTheme ? 0xFF16161A : 0xFFF4F4F5;
+        int pillBg = darkTheme ? 0xFF222228 : 0xFFE4E4E7;
+        int pillPressedBg = darkTheme ? 0xFF2E2E36 : 0xFFD4D4D8;
+        int dividerColor = darkTheme ? 0xFF26262C : 0xFFE4E4E7;
         int textColor = darkTheme ? 0xFFF4F4F5 : 0xFF18181B;
         int subTextColor = darkTheme ? 0xFFA1A1AA : 0xFF52525B;
-        int btnBg = darkTheme ? 0xFF27272A : 0xFFE4E4E7;
-        int btnPressedBg = darkTheme ? 0xFF3F3F46 : 0xFFD4D4D8;
+        int btnBg = Color.TRANSPARENT;
+        int btnPressedBg = darkTheme ? 0xFF2A2A32 : 0xFFE4E4E7;
+        int dotColor = darkTheme ? 0xFF34D399 : 0xFF059669;
 
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(bgColor);
 
-        // Toolbar
+        // Toolbar (pill URL browser bar)
         LinearLayout toolbar = new LinearLayout(activity);
         toolbar.setOrientation(LinearLayout.HORIZONTAL);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
@@ -73,9 +85,24 @@ public final class LocalPreviewDialog extends Dialog {
         backBtn.setContentDescription("Back");
         toolbar.addView(backBtn, toolbarBtnParams(activity, 0, 4));
 
-        TextView reloadBtn = makeToolbarButton(activity, "\u21BB", btnBg, btnPressedBg, textColor);
-        reloadBtn.setContentDescription("Reload");
-        toolbar.addView(reloadBtn, toolbarBtnParams(activity, 0, 8));
+        // Rounded URL pill container
+        LinearLayout urlPill = new LinearLayout(activity);
+        urlPill.setOrientation(LinearLayout.HORIZONTAL);
+        urlPill.setGravity(Gravity.CENTER_VERTICAL);
+        urlPill.setPadding(dp(activity, 12), 0, dp(activity, 12), 0);
+        urlPill.setMinimumHeight(dp(activity, 40));
+        urlPill.setClickable(true);
+        urlPill.setBackground(makeRoundedSelector(pillBg, pillPressedBg, dp(activity, 12)));
+        urlPill.setContentDescription("Tap to copy URL");
+
+        View statusDot = new View(activity);
+        GradientDrawable dotShape = new GradientDrawable();
+        dotShape.setShape(GradientDrawable.OVAL);
+        dotShape.setColor(dotColor);
+        statusDot.setBackground(dotShape);
+        LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(dp(activity, 8), dp(activity, 8));
+        dotParams.rightMargin = dp(activity, 8);
+        urlPill.addView(statusDot, dotParams);
 
         urlView = new TextView(activity);
         urlView.setText(initialUrl);
@@ -85,21 +112,58 @@ public final class LocalPreviewDialog extends Dialog {
         urlView.setTypeface(Typeface.MONOSPACE);
         urlView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         urlView.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams urlParams = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
-        toolbar.addView(urlView, urlParams);
+        urlPill.addView(urlView, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
+
+        View.OnClickListener copyUrlListener = new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                CharSequence current = urlView.getText();
+                if (current == null || current.length() == 0) {
+                    return;
+                }
+                ClipboardManager cm = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null) {
+                    cm.setPrimaryClip(ClipData.newPlainText("Preview URL", current));
+                    Toast.makeText(activity, "URL copied", Toast.LENGTH_SHORT).show();
+                }
+            }
+        };
+        urlPill.setOnClickListener(copyUrlListener);
+        urlView.setOnClickListener(copyUrlListener);
+
+        LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(
+                0, dp(activity, 40), 1.0f);
+        pillParams.leftMargin = dp(activity, 4);
+        pillParams.rightMargin = dp(activity, 4);
+        toolbar.addView(urlPill, pillParams);
+
+        TextView reloadBtn = makeToolbarButton(activity, "\u21BB", btnBg, btnPressedBg, textColor);
+        reloadBtn.setContentDescription("Reload");
+        toolbar.addView(reloadBtn, toolbarBtnParams(activity, 0, 0));
+
+        TextView openBtn = makeToolbarButton(activity, "\u2197", btnBg, btnPressedBg, textColor);
+        openBtn.setContentDescription("Open in browser");
+        toolbar.addView(openBtn, toolbarBtnParams(activity, 0, 0));
 
         TextView closeBtn = makeToolbarButton(activity, "\u2715", btnBg, btnPressedBg, textColor);
         closeBtn.setContentDescription("Close preview");
-        toolbar.addView(closeBtn, toolbarBtnParams(activity, 8, 0));
+        toolbar.addView(closeBtn, toolbarBtnParams(activity, 0, 0));
 
-        // Progress bar
+        // Slim 2dp accent progress bar
         progressBar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
         progressBar.setMax(100);
         progressBar.setIndeterminate(false);
+        LayerDrawable progressLayers = new LayerDrawable(new android.graphics.drawable.Drawable[]{
+                new ColorDrawable(Color.TRANSPARENT),
+                new ClipDrawable(new ColorDrawable(0xFF2563EB), Gravity.LEFT, ClipDrawable.HORIZONTAL)
+        });
+        progressLayers.setId(0, android.R.id.background);
+        progressLayers.setId(1, android.R.id.progress);
+        progressBar.setProgressDrawable(progressLayers);
         progressBar.setVisibility(View.GONE);
         root.addView(progressBar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 3)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 2)));
 
         View divider = new View(activity);
         divider.setBackgroundColor(dividerColor);
@@ -139,6 +203,21 @@ public final class LocalPreviewDialog extends Dialog {
             @Override
             public void onClick(View v) {
                 previewWebView.reload();
+            }
+        });
+        openBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                CharSequence current = urlView.getText();
+                if (current == null || current.length() == 0) {
+                    return;
+                }
+                try {
+                    Intent viewIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(current.toString()));
+                    activity.startActivity(viewIntent);
+                } catch (Exception e) {
+                    Toast.makeText(activity, "No browser available", Toast.LENGTH_SHORT).show();
+                }
             }
         });
         closeBtn.setOnClickListener(new View.OnClickListener() {
@@ -303,6 +382,21 @@ public final class LocalPreviewDialog extends Dialog {
         }
     }
 
+    private static StateListDrawable makeRoundedSelector(int normalColor, int pressedColor, float radius) {
+        GradientDrawable normal = new GradientDrawable();
+        normal.setShape(GradientDrawable.RECTANGLE);
+        normal.setCornerRadius(radius);
+        normal.setColor(normalColor);
+        GradientDrawable pressed = new GradientDrawable();
+        pressed.setShape(GradientDrawable.RECTANGLE);
+        pressed.setCornerRadius(radius);
+        pressed.setColor(pressedColor);
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        states.addState(new int[]{}, normal);
+        return states;
+    }
+
     private static TextView makeToolbarButton(Activity activity, String label,
                                               int bgColor, int pressedBgColor, int textColor) {
         TextView tv = new TextView(activity);
@@ -312,19 +406,7 @@ public final class LocalPreviewDialog extends Dialog {
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
         tv.setClickable(true);
-        float radius = dp(activity, 8);
-        GradientDrawable normal = new GradientDrawable();
-        normal.setShape(GradientDrawable.RECTANGLE);
-        normal.setCornerRadius(radius);
-        normal.setColor(bgColor);
-        GradientDrawable pressed = new GradientDrawable();
-        pressed.setShape(GradientDrawable.RECTANGLE);
-        pressed.setCornerRadius(radius);
-        pressed.setColor(pressedBgColor);
-        StateListDrawable states = new StateListDrawable();
-        states.addState(new int[]{android.R.attr.state_pressed}, pressed);
-        states.addState(new int[]{}, normal);
-        tv.setBackground(states);
+        tv.setBackground(makeRoundedSelector(bgColor, pressedBgColor, dp(activity, 8)));
         return tv;
     }
 

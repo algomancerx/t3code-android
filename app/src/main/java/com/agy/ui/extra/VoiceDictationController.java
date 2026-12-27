@@ -155,7 +155,7 @@ public final class VoiceDictationController {
 
     private boolean startIntentFallback(Intent intent) {
         try {
-            intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to Antigravity");
+            intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to T3 Code");
             listening = true;
             notifyState(true, null);
             activity.startActivityForResult(intent, REQUEST_VOICE_DICTATION);
