@@ -70,7 +70,7 @@ public final class SplashLoadingHtml {
                 + "<body>\n"
                 + "  <div class=\"brand\">T3 Code</div>\n"
                 + "  <div class=\"bar\"></div>\n"
-                + "  <div class=\"status\">Starting T3 server...</div>\n"
+                + "  <div class=\"status\">Starting T3 server\u2026</div>\n"
                 + "</body>\n"
                 + "</html>\n";
     }

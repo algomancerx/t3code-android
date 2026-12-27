@@ -12,6 +12,7 @@ import android.graphics.RectF;
 import android.util.AttributeSet;
 import android.view.View;
 import android.view.animation.AccelerateDecelerateInterpolator;
+import android.view.animation.DecelerateInterpolator;
 
 import com.agy.R;
 
@@ -82,8 +83,8 @@ public class NativeSplashDotsView extends View {
 
         // 1. Smooth entrance fade-in
         entranceAnimator = ValueAnimator.ofFloat(0f, 1f);
-        entranceAnimator.setDuration(600);
-        entranceAnimator.setInterpolator(new AccelerateDecelerateInterpolator());
+        entranceAnimator.setDuration(250);
+        entranceAnimator.setInterpolator(new DecelerateInterpolator());
         entranceAnimator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             @Override
             public void onAnimationUpdate(ValueAnimator animation) {

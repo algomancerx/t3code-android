@@ -62,7 +62,7 @@ public final class ExtraKeysBarView extends LinearLayout {
         setFocusableInTouchMode(false);
 
         int padH = dp(4);
-        int padV = dp(3);
+        int padV = dp(4);
 
         topDivider = new View(context);
         topDivider.setFocusable(false);
@@ -150,14 +150,14 @@ public final class ExtraKeysBarView extends LinearLayout {
         row1 = new LinearLayout(context);
         row1.setOrientation(HORIZONTAL);
         row1.setGravity(Gravity.CENTER_VERTICAL);
-        row1.setPadding(padH, padV, padH, dp(2));
+        row1.setPadding(padH, padV, padH, dp(4));
         row1.setFocusable(false);
         row1.setFocusableInTouchMode(false);
         addView(row1, new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         addGridKeyButton(row1, "ESC", "ESC", "Escape");
-        symButton = createGridKeyCap(context, "\u2261", "Symbols");
+        symButton = createGridKeyCap(context, "SYM", "Symbols");
         symButton.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -193,7 +193,7 @@ public final class ExtraKeysBarView extends LinearLayout {
         row2 = new LinearLayout(context);
         row2.setOrientation(HORIZONTAL);
         row2.setGravity(Gravity.CENTER_VERTICAL);
-        row2.setPadding(padH, dp(1), padH, padV);
+        row2.setPadding(padH, 0, padH, padV);
         row2.setFocusable(false);
         row2.setFocusableInTouchMode(false);
         addView(row2, new LayoutParams(
@@ -237,9 +237,8 @@ public final class ExtraKeysBarView extends LinearLayout {
         this.darkTheme = dark;
         int barBg = dark ? 0xFF141418 : 0xFFF3F4F6;
         int dividerColor = dark ? 0xFF2B2B32 : 0xFFD4D4D8;
-        int keyBg = dark ? 0xFF222229 : 0xFFFFFFFF;
+        int keyBg = dark ? 0xFF24242C : 0xFFFFFFFF;
         int keyPressed = dark ? 0xFF3A3A46 : 0xFFE4E4E7;
-        int keyBorder = dark ? 0xFF34343E : 0xFFD4D4D8;
         int keyText = dark ? 0xFFF2F2F5 : 0xFF18181B;
         int hideBg = dark ? 0xFF1C1C22 : 0xFFE4E4E7;
         int hideText = dark ? 0xFFA1A1AA : 0xFF52525B;
@@ -248,30 +247,25 @@ public final class ExtraKeysBarView extends LinearLayout {
         topDivider.setBackgroundColor(dividerColor);
 
         for (TextView btn : normalKeyButtons) {
-            btn.setBackground(makeKeyBackground(keyBg, keyPressed, keyBorder));
+            btn.setBackground(makeKeyBackground(keyBg, keyPressed));
             btn.setTextColor(keyText);
         }
-        int ctrlBg = dark ? 0xFF1E3A5F : 0xFFDBEAFE;
-        int ctrlPressed = dark ? 0xFF2563EB : 0xFFBFDBFE;
-        int ctrlBorder = dark ? 0xFF3B82F6 : 0xFF93C5FD;
-        int ctrlText = dark ? 0xFFEFF6FF : 0xFF1D4ED8;
+        int accentTintBg = dark ? 0xFF1E3A5F : 0xFFDBEAFE;
+        int accentTintPressed = dark ? 0xFF2563EB : 0xFFBFDBFE;
+        int accentTintText = dark ? 0xFFEFF6FF : 0xFF1D4ED8;
         for (TextView btn : ctrlShortcutButtons) {
-            btn.setBackground(makeKeyBackground(ctrlBg, ctrlPressed, ctrlBorder));
-            btn.setTextColor(ctrlText);
+            btn.setBackground(makeKeyBackground(accentTintBg, accentTintPressed));
+            btn.setTextColor(accentTintText);
         }
-        int altBg = dark ? 0xFF3B2459 : 0xFFEDE9FE;
-        int altPressed = dark ? 0xFF7C3AED : 0xFFDDD6FE;
-        int altBorder = dark ? 0xFF8B5CF6 : 0xFFC4B5FD;
-        int altText = dark ? 0xFFF5F3FF : 0xFF5B21B6;
         for (TextView btn : altShortcutButtons) {
-            btn.setBackground(makeKeyBackground(altBg, altPressed, altBorder));
-            btn.setTextColor(altText);
+            btn.setBackground(makeKeyBackground(accentTintBg, accentTintPressed));
+            btn.setTextColor(accentTintText);
         }
         for (TextView btn : symbolButtons) {
-            btn.setBackground(makeKeyBackground(keyBg, keyPressed, keyBorder));
+            btn.setBackground(makeKeyBackground(keyBg, keyPressed));
             btn.setTextColor(keyText);
         }
-        hideButton.setBackground(makeKeyBackground(hideBg, keyPressed, keyBorder));
+        hideButton.setBackground(makeKeyBackground(hideBg, keyPressed));
         hideButton.setTextColor(hideText);
 
         updateModifierStyles();
@@ -305,32 +299,33 @@ public final class ExtraKeysBarView extends LinearLayout {
     }
 
     private void updateModifierStyles() {
-        int keyBg = darkTheme ? 0xFF222229 : 0xFFFFFFFF;
+        int keyBg = darkTheme ? 0xFF24242C : 0xFFFFFFFF;
         int keyPressed = darkTheme ? 0xFF3A3A46 : 0xFFE4E4E7;
-        int keyBorder = darkTheme ? 0xFF34343E : 0xFFD4D4D8;
         int keyText = darkTheme ? 0xFFF2F2F5 : 0xFF18181B;
+        int activeBg = 0xFF2563EB;
+        int activePressed = 0xFF1D4ED8;
 
         if (ctrlActive) {
-            ctrlButton.setBackground(makeKeyBackground(0xFF2563EB, 0xFF1D4ED8, 0xFF60A5FA));
+            ctrlButton.setBackground(makeKeyBackground(activeBg, activePressed));
             ctrlButton.setTextColor(Color.WHITE);
         } else {
-            ctrlButton.setBackground(makeKeyBackground(keyBg, keyPressed, keyBorder));
+            ctrlButton.setBackground(makeKeyBackground(keyBg, keyPressed));
             ctrlButton.setTextColor(keyText);
         }
 
         if (altActive) {
-            altButton.setBackground(makeKeyBackground(0xFF7C3AED, 0xFF6D28D9, 0xFFA78BFA));
+            altButton.setBackground(makeKeyBackground(activeBg, activePressed));
             altButton.setTextColor(Color.WHITE);
         } else {
-            altButton.setBackground(makeKeyBackground(keyBg, keyPressed, keyBorder));
+            altButton.setBackground(makeKeyBackground(keyBg, keyPressed));
             altButton.setTextColor(keyText);
         }
 
         if (symbolsVisible) {
-            symButton.setBackground(makeKeyBackground(0xFF0F766E, 0xFF115E59, 0xFF2DD4BF));
+            symButton.setBackground(makeKeyBackground(activeBg, activePressed));
             symButton.setTextColor(Color.WHITE);
         } else {
-            symButton.setBackground(makeKeyBackground(keyBg, keyPressed, keyBorder));
+            symButton.setBackground(makeKeyBackground(keyBg, keyPressed));
             symButton.setTextColor(keyText);
         }
     }
@@ -428,8 +423,8 @@ public final class ExtraKeysBarView extends LinearLayout {
         tv.setSingleLine(true);
         tv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        tv.setMinHeight(dp(34));
-        tv.setPadding(dp(2), 0, dp(2), 0);
+        tv.setMinHeight(dp(44));
+        tv.setPadding(dp(4), 0, dp(4), 0);
         tv.setClickable(true);
         tv.setFocusable(false);
         tv.setFocusableInTouchMode(false);
@@ -444,8 +439,9 @@ public final class ExtraKeysBarView extends LinearLayout {
         tv.setSingleLine(true);
         tv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        tv.setMinWidth(dp(38));
-        tv.setPadding(dp(9), 0, dp(9), 0);
+        tv.setMinWidth(dp(44));
+        tv.setMinHeight(dp(44));
+        tv.setPadding(dp(12), 0, dp(12), 0);
         tv.setClickable(true);
         tv.setFocusable(false);
         tv.setFocusableInTouchMode(false);
@@ -453,36 +449,33 @@ public final class ExtraKeysBarView extends LinearLayout {
     }
 
     private LayoutParams gridKeyLayoutParams() {
-        LayoutParams lp = new LayoutParams(0, dp(34), 1.0f);
-        lp.rightMargin = dp(3);
-        return lp;
-    }
-
-    private LayoutParams gridKeyLayoutParamsLast() {
-        return new LayoutParams(0, dp(34), 1.0f);
-    }
-
-    private LayoutParams stripKeyLayoutParams() {
-        LayoutParams lp = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30));
+        LayoutParams lp = new LayoutParams(0, dp(44), 1.0f);
         lp.rightMargin = dp(4);
         return lp;
     }
 
-    private StateListDrawable makeKeyBackground(int normalColor, int pressedColor, int strokeColor) {
-        float radius = dp(6);
-        int stroke = dp(1);
+    private LayoutParams gridKeyLayoutParamsLast() {
+        return new LayoutParams(0, dp(44), 1.0f);
+    }
+
+    private LayoutParams stripKeyLayoutParams() {
+        LayoutParams lp = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
+        lp.rightMargin = dp(4);
+        return lp;
+    }
+
+    private StateListDrawable makeKeyBackground(int normalColor, int pressedColor) {
+        float radius = dp(8);
 
         GradientDrawable normal = new GradientDrawable();
         normal.setShape(GradientDrawable.RECTANGLE);
         normal.setCornerRadius(radius);
         normal.setColor(normalColor);
-        normal.setStroke(stroke, strokeColor);
 
         GradientDrawable pressed = new GradientDrawable();
         pressed.setShape(GradientDrawable.RECTANGLE);
         pressed.setCornerRadius(radius);
         pressed.setColor(pressedColor);
-        pressed.setStroke(stroke, strokeColor);
 
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[]{android.R.attr.state_pressed}, pressed);

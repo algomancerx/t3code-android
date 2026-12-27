@@ -15,7 +15,7 @@
     style.textContent = [
       ':root { --android-ime-height: 0px; }',
       'html, body { overscroll-behavior: none; overflow-x: hidden; -webkit-tap-highlight-color: transparent; }',
-      'time, [data-slot="badge"], .tabular-nums { font-variant-numeric: tabular-nums; }',
+      'time, [data-slot="badge"], .tabular-nums { font-variant-numeric: tabular-nums lining-nums; }',
       '@media (max-width: 767px) {',
       '  /* Consistent 16px (2x8px) mobile horizontal gutter across header, timeline & composer */',
       '  :root {',
@@ -25,7 +25,7 @@
       '  .chat-composer-lane {',
       '    padding-inline-start: calc(env(safe-area-inset-left, 0px) + 1rem + var(--chat-lane-inset-start, 0px)) !important;',
       '    padding-inline-end: calc(env(safe-area-inset-right, 0px) + 1rem + var(--chat-lane-inset-end, 0px)) !important;',
-      '    padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)) !important;',
+      '    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important;',
       '  }',
       '  [data-chat-canvas] .messages-timeline-scroll {',
       '    padding-inline-start: calc(1rem + var(--chat-lane-inset-start, 0px) - var(--chat-timeline-gutter, 0px)) !important;',
@@ -79,7 +79,7 @@
       '    padding: 12px 16px !important; margin: 0 !important; border-radius: 0 !important;',
       '    display: flex !important; flex-direction: row !important; align-items: center !important;',
       '    justify-content: flex-start !important; gap: 12px !important;',
-      '    border-bottom: 1px solid rgba(255,255,255,0.06) !important; text-align: left !important;',
+      '    border-bottom: 1px solid var(--border, rgba(128,128,128,0.18)) !important; text-align: left !important;',
       '    box-sizing: border-box !important; transition: background-color 140ms ease !important;',
       '  }',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] svg {',
@@ -89,28 +89,32 @@
       '  .t3-mob-settings-menu-hdr {',
       '    position: sticky; top: 0; z-index: 10; display: flex; align-items: center;',
       '    justify-content: space-between; min-height: 52px; padding: 12px 16px;',
-      '    background: var(--background, #0a0a0a); border-bottom: 1px solid rgba(255,255,255,0.08);',
-      '    font-size: 17px; font-weight: 600; letter-spacing: -0.01em; color: var(--foreground, #f9fafb);',
+      '    background: var(--background, #101010); border-bottom: 1px solid var(--border, rgba(128,128,128,0.22));',
+      '    font-size: 17px; font-weight: 600; letter-spacing: -0.01em; color: var(--foreground, currentColor);',
       '    box-sizing: border-box;',
       '  }',
       '  .t3-mob-settings-close {',
-      '    width: 36px !important; min-height: 36px !important; height: 36px !important;',
+      '    width: 44px !important; min-height: 44px !important; height: 44px !important;',
       '    padding: 0 !important; border: none !important; border-radius: 8px !important;',
-      '    background: transparent !important; color: #9ca3af !important;',
+      '    background: transparent !important; color: var(--muted-foreground, #71717a) !important;',
       '    font-size: 18px !important; line-height: 1 !important;',
       '    display: inline-flex !important; align-items: center !important; justify-content: center !important;',
-      '    cursor: pointer !important; transition: background-color 140ms ease !important;',
+      '    cursor: pointer !important; transition: transform 120ms ease-out, background-color 140ms ease !important;',
       '  }',
-      '  .t3-mob-settings-label { flex: 1 1 auto; font-size: 15px; font-weight: 500; color: var(--foreground, #f3f4f6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
-      '  .t3-mob-settings-chev { color: #6b7280; font-size: 18px; line-height: 1; margin-left: auto; flex-shrink: 0; }',
+      '  .t3-mob-settings-close:active { transform: scale(0.97) !important; }',
+      '  .t3-mob-settings-label { flex: 1 1 auto; font-size: 15px; font-weight: 500; color: var(--foreground, currentColor); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+      '  .t3-mob-settings-chev { color: var(--muted-foreground, #71717a); font-size: 18px; line-height: 1; margin-left: auto; flex-shrink: 0; }',
       '  .t3-mob-settings-back {',
-      '    display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px 4px 6px;',
-      '    margin-right: 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.12);',
-      '    background: rgba(255,255,255,0.06); color: var(--foreground, #f3f4f6);',
+      '    display: inline-flex; align-items: center; gap: 4px; padding: 8px 12px 8px 8px;',
+      '    margin-right: 12px; border-radius: 8px; border: 1px solid var(--border, rgba(128,128,128,0.28));',
+      '    background: var(--muted, rgba(128,128,128,0.14)); color: var(--foreground, currentColor);',
       '    font-size: 13px; font-weight: 500; line-height: 1.2;',
-      '    cursor: pointer; min-height: 32px !important; flex-shrink: 0;',
-      '    transition: background-color 140ms ease;',
+      '    cursor: pointer; min-height: 44px !important; flex-shrink: 0;',
+      '    transition: transform 120ms ease-out, background-color 140ms ease;',
       '  }',
+      '  .t3-mob-settings-back:active { transform: scale(0.97); }',
+      '  .t3-mob-install-btn { transition: transform 120ms ease-out, opacity 140ms ease, background-color 140ms ease; }',
+      '  .t3-mob-install-btn:active { transform: scale(0.97); }',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] .t3-mob-settings-back { display: none !important; }',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="detail"] .t3-mob-settings-menu-hdr,',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="detail"] .t3-mob-settings-label,',
@@ -277,7 +281,7 @@
       if (cs.display === 'flex' && cs.flexDirection === 'column'
           && (cs.justifyContent === 'center' || cls.indexOf('justify-center') !== -1)) {
         node.style.setProperty('justify-content', 'flex-end', 'important');
-        node.style.setProperty('padding-bottom', 'calc(10px + env(safe-area-inset-bottom, 0px))', 'important');
+        node.style.setProperty('padding-bottom', 'calc(12px + env(safe-area-inset-bottom, 0px))', 'important');
       }
       node = node.parentElement;
     }
@@ -347,20 +351,37 @@
     try { window.location.reload(); } catch (_) {}
   }
 
+  function isDarkSurface() {
+    if (document.documentElement.classList.contains('dark')) return true;
+    if (window.__AG_RESOLVED_THEME__ === 'dark') return true;
+    if (window.__AG_RESOLVED_THEME__ === 'light') return false;
+    try {
+      var bg = window.getComputedStyle(document.body).backgroundColor || '';
+      var m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+      if (m) {
+        var lum = (0.299 * +m[1] + 0.587 * +m[2] + 0.114 * +m[3]) / 255;
+        return lum < 0.5;
+      }
+    } catch (_) {}
+    return true;
+  }
+
   function createInstallWidget(spec) {
     var wrap = document.createElement('div');
     wrap.setAttribute('data-t3-install-provider', spec.id);
     wrap.style.cssText = 'margin-top:12px;margin-bottom:4px;display:flex;flex-direction:column;gap:8px;width:100%;';
     var btn = document.createElement('button');
     btn.type = 'button';
+    btn.className = 't3-mob-install-btn';
     btn.textContent = spec.label;
-    btn.style.cssText = 'min-height:44px;padding:10px 16px;border-radius:10px;border:1px solid rgba(96,165,250,0.4);background:#2563eb;color:#ffffff;font-size:14px;font-weight:600;cursor:pointer;text-align:center;width:100%;transition:opacity 150ms ease,background-color 150ms ease;';
+    btn.style.cssText = 'min-height:44px;padding:12px 16px;border-radius:8px;border:none;background:#2563eb;color:#ffffff;font-size:14px;font-weight:600;cursor:pointer;text-align:center;width:100%;';
     var statusEl = document.createElement('div');
-    statusEl.style.cssText = 'font-size:12px;color:#9ca3af;word-break:break-word;display:none;line-height:1.35;';
+    statusEl.style.cssText = 'font-size:12px;color:var(--muted-foreground,#71717a);word-break:break-word;display:none;line-height:1.45;';
     var timer = null;
 
     function applyState(st) {
       if (!st) return;
+      var dark = isDarkSurface();
       if (st.line) {
         statusEl.style.display = 'block';
         statusEl.textContent = st.line;
@@ -368,22 +389,22 @@
       if (st.state === 'installing') {
         btn.disabled = true;
         btn.style.opacity = '0.75';
-        btn.textContent = 'Installing ' + spec.id + '...';
+        btn.textContent = 'Installing ' + spec.id + '\u2026';
         if (timer) clearTimeout(timer);
         timer = setTimeout(poll, 1200);
       } else if (st.state === 'done') {
         btn.disabled = false;
         btn.style.opacity = '1';
         btn.style.background = '#059669';
-        btn.textContent = 'Installed \u2713 (Refreshing...)';
-        statusEl.style.color = '#34d399';
+        btn.textContent = 'Installed \u2713 (Refreshing\u2026)';
+        statusEl.style.color = dark ? '#34d399' : '#047857';
         setTimeout(refreshProvidersList, 700);
       } else if (st.state === 'error') {
         btn.disabled = false;
         btn.style.opacity = '1';
         btn.style.background = '#dc2626';
         btn.textContent = 'Retry ' + spec.label;
-        statusEl.style.color = '#f87171';
+        statusEl.style.color = dark ? '#f87171' : '#b91c1c';
       }
     }
 
@@ -406,21 +427,22 @@
       ev.preventDefault();
       ev.stopPropagation();
       if (timer) clearTimeout(timer);
+      var dark = isDarkSurface();
       btn.disabled = true;
       btn.style.opacity = '0.75';
       btn.style.background = '#2563eb';
-      btn.textContent = 'Installing ' + spec.id + '...';
+      btn.textContent = 'Installing ' + spec.id + '\u2026';
       statusEl.style.display = 'block';
-      statusEl.style.color = '#9ca3af';
-      statusEl.textContent = 'Starting npm install inside Ubuntu rootfs...';
+      statusEl.style.color = 'var(--muted-foreground,#71717a)';
+      statusEl.textContent = 'Installing\u2026';
       try {
         var res = JSON.parse(bridge.installProvider(getBridgeToken(), spec.id) || '{}');
         applyState(res);
       } catch (e) {
         btn.disabled = false;
         btn.style.opacity = '1';
-        statusEl.style.color = '#f87171';
-        statusEl.textContent = 'Bridge call failed: ' + (e && e.message ? e.message : e);
+        statusEl.style.color = dark ? '#f87171' : '#b91c1c';
+        statusEl.textContent = 'Install failed: ' + (e && e.message ? e.message : e);
       }
       if (!timer) timer = setTimeout(poll, 1000);
     });

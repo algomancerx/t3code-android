@@ -76,7 +76,11 @@ public final class SplashAnim31 {
             }
             if (dotSplash != null) {
                 dotSplash.setAlpha(0f);
-                dotSplash.animate().alpha(1f).setDuration(280).start();
+                dotSplash.animate()
+                        .alpha(1f)
+                        .setDuration(250)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                        .start();
             }
         } catch (Throwable ignored) {
         }

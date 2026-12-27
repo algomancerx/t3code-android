@@ -6,6 +6,7 @@ import android.content.DialogInterface;
 import android.graphics.Bitmap;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Build;
@@ -53,6 +54,7 @@ public final class LocalPreviewDialog extends Dialog {
         int textColor = darkTheme ? 0xFFF4F4F5 : 0xFF18181B;
         int subTextColor = darkTheme ? 0xFFA1A1AA : 0xFF52525B;
         int btnBg = darkTheme ? 0xFF27272A : 0xFFE4E4E7;
+        int btnPressedBg = darkTheme ? 0xFF3F3F46 : 0xFFD4D4D8;
 
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -63,15 +65,15 @@ public final class LocalPreviewDialog extends Dialog {
         toolbar.setOrientation(LinearLayout.HORIZONTAL);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
         toolbar.setBackgroundColor(barBg);
-        toolbar.setPadding(dp(activity, 8), dp(activity, 6), dp(activity, 8), dp(activity, 6));
+        toolbar.setPadding(dp(activity, 8), dp(activity, 4), dp(activity, 8), dp(activity, 4));
         root.addView(toolbar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        TextView backBtn = makeToolbarButton(activity, "\u2190", btnBg, textColor);
+        TextView backBtn = makeToolbarButton(activity, "\u2190", btnBg, btnPressedBg, textColor);
         backBtn.setContentDescription("Back");
-        toolbar.addView(backBtn, toolbarBtnParams(activity, 0, 6));
+        toolbar.addView(backBtn, toolbarBtnParams(activity, 0, 4));
 
-        TextView reloadBtn = makeToolbarButton(activity, "\u21BB", btnBg, textColor);
+        TextView reloadBtn = makeToolbarButton(activity, "\u21BB", btnBg, btnPressedBg, textColor);
         reloadBtn.setContentDescription("Reload");
         toolbar.addView(reloadBtn, toolbarBtnParams(activity, 0, 8));
 
@@ -87,7 +89,7 @@ public final class LocalPreviewDialog extends Dialog {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
         toolbar.addView(urlView, urlParams);
 
-        TextView closeBtn = makeToolbarButton(activity, "\u2715", btnBg, textColor);
+        TextView closeBtn = makeToolbarButton(activity, "\u2715", btnBg, btnPressedBg, textColor);
         closeBtn.setContentDescription("Close preview");
         toolbar.addView(closeBtn, toolbarBtnParams(activity, 8, 0));
 
@@ -301,24 +303,34 @@ public final class LocalPreviewDialog extends Dialog {
         }
     }
 
-    private static TextView makeToolbarButton(Activity activity, String label, int bgColor, int textColor) {
+    private static TextView makeToolbarButton(Activity activity, String label,
+                                              int bgColor, int pressedBgColor, int textColor) {
         TextView tv = new TextView(activity);
         tv.setText(label);
         tv.setTextColor(textColor);
         tv.setGravity(Gravity.CENTER);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setShape(GradientDrawable.RECTANGLE);
-        bg.setCornerRadius(dp(activity, 6));
-        bg.setColor(bgColor);
-        tv.setBackground(bg);
+        tv.setClickable(true);
+        float radius = dp(activity, 8);
+        GradientDrawable normal = new GradientDrawable();
+        normal.setShape(GradientDrawable.RECTANGLE);
+        normal.setCornerRadius(radius);
+        normal.setColor(bgColor);
+        GradientDrawable pressed = new GradientDrawable();
+        pressed.setShape(GradientDrawable.RECTANGLE);
+        pressed.setCornerRadius(radius);
+        pressed.setColor(pressedBgColor);
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        states.addState(new int[]{}, normal);
+        tv.setBackground(states);
         return tv;
     }
 
     private static LinearLayout.LayoutParams toolbarBtnParams(Activity activity, int leftDp, int rightDp) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                dp(activity, 34), dp(activity, 34));
+                dp(activity, 44), dp(activity, 44));
         lp.leftMargin = dp(activity, leftDp);
         lp.rightMargin = dp(activity, rightDp);
         return lp;
