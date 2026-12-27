@@ -46,6 +46,7 @@ public final class CoreProcessSupervisor {
     private volatile Runnable readyListener;
 
     private volatile Process process;
+    private final Object pairingLock = new Object();
     private volatile boolean stopping = false;
     private Thread worker;
 
@@ -81,6 +82,9 @@ public final class CoreProcessSupervisor {
 
     public void stop() {
         stopping = true;
+        synchronized (pairingLock) {
+            pairingLock.notifyAll();
+        }
         clearCoreStateFile(appContext.getFilesDir());
         destroy(process);
         if (worker != null) {
@@ -217,9 +221,19 @@ public final class CoreProcessSupervisor {
             }
             if (CoreReadyProbe.probeOnce(appContext, port)) {
                 long pairDeadline = System.currentTimeMillis() + 3_000L;
-                while (CoreRuntimeState.pairingUrl == null && !stopping && ProcessUtils.isAlive(proc)
-                        && System.currentTimeMillis() < pairDeadline) {
-                    ProcessUtils.sleep(50);
+                synchronized (pairingLock) {
+                    while (CoreRuntimeState.pairingUrl == null && !stopping && ProcessUtils.isAlive(proc)) {
+                        long remaining = pairDeadline - System.currentTimeMillis();
+                        if (remaining <= 0) {
+                            break;
+                        }
+                        try {
+                            pairingLock.wait(Math.min(remaining, 250L));
+                        } catch (InterruptedException ie) {
+                            Thread.currentThread().interrupt();
+                            break;
+                        }
+                    }
                 }
                 long readyAt = System.currentTimeMillis();
                 CoreRuntimeState.serverUrl = CoreUrl.startUrl(port, csrf);
@@ -254,6 +268,9 @@ public final class CoreProcessSupervisor {
                 java.util.regex.Matcher pairingMatcher = PAIRING_URL_PATTERN.matcher(line);
                 if (pairingMatcher.find()) {
                     CoreRuntimeState.pairingUrl = pairingMatcher.group();
+                    synchronized (pairingLock) {
+                        pairingLock.notifyAll();
+                    }
                     Log.i(TAG, "Captured T3 startup pairing URL");
                 }
                 String safeLine = SensitiveDataRedactor.redactLine(line);

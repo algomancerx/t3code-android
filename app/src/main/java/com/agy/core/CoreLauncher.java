@@ -106,7 +106,14 @@ public final class CoreLauncher {
             }, 3500);
         }
         ProcessBuilder pb = new ProcessBuilder(runtime.coreCommand());
-        pb.directory(filesDir);
+        File workDir = filesDir;
+        if (runtime.isRootfsMode() && com.agy.runtime.RootfsLauncher.wasTawcrootUsed()) {
+            File guestRoot = new File(runtime.getRootfsDir(), "root");
+            if (guestRoot.isDirectory()) {
+                workDir = guestRoot;
+            }
+        }
+        pb.directory(workDir);
         pb.redirectErrorStream(true);
         runtime.applyEnvironment(pb);
         Process proc = pb.start();

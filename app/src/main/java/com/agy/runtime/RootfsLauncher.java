@@ -28,7 +28,8 @@ public final class RootfsLauncher {
     public static final String LIB_PROOT = "libproot.so";
     public static final String LIB_PROOT_LOADER = "libproot-loader.so";
     public static final String LIB_TAWCROOT = "libtawcroot.so";
-    private static final String TAWCROOT_FAILED_MARKER = ".tawcroot_failed";
+    private static final String TAWCROOT_FAILED_MARKER = ".tawcroot_failed.v2";
+    private static final String LEGACY_TAWCROOT_FAILED_MARKER = ".tawcroot_failed";
 
     private static final String[] DEV_NODES = {
             "null", "zero", "full", "urandom", "tty", "ptmx", "pts"
@@ -55,6 +56,10 @@ public final class RootfsLauncher {
         File marker = new File(rootfsDir, TAWCROOT_FAILED_MARKER);
         if (marker.exists()) {
             marker.delete();
+        }
+        File legacy = new File(rootfsDir, LEGACY_TAWCROOT_FAILED_MARKER);
+        if (legacy.exists()) {
+            legacy.delete();
         }
     }
 
@@ -140,9 +145,12 @@ public final class RootfsLauncher {
             cmd.add(workspaces.getAbsolutePath() + ":/root/workspaces");
             cmd.add("-b");
             cmd.add(projects.getAbsolutePath() + ":/root/projects");
-            cmd.add("-w");
-            cmd.add("/root");
             cmd.add("--");
+            // tawcroot does not accept -w; cd to /root inside guest before exec so Node process.cwd() succeeds.
+            cmd.add("/bin/sh");
+            cmd.add("-c");
+            cmd.add("cd /root && exec \"$@\"");
+            cmd.add("t3-entry");
         } else {
             File proot = new File(nativeLibDir, LIB_PROOT);
             if (!proot.isFile()) {
