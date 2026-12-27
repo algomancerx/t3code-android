@@ -365,10 +365,25 @@ public class MainActivity extends Activity
         dismissLocalPreview();
         try {
             boolean dark = themeManager == null || themeManager.isDark();
-            localPreviewDialog = new LocalPreviewDialog(this, url, dark);
+            localPreviewDialog = new LocalPreviewDialog(this, url, dark, false);
             localPreviewDialog.show();
         } catch (Exception e) {
             Log.w(TAG, "failed opening LocalPreviewDialog", e);
+        }
+    }
+
+    public void openNativeBrowser(String url) {
+        if (!LocalPreviewDialog.isAllowedWebUrl(url)) {
+            Log.w(TAG, "refusing disallowed browser URL");
+            return;
+        }
+        dismissLocalPreview();
+        try {
+            boolean dark = themeManager == null || themeManager.isDark();
+            localPreviewDialog = new LocalPreviewDialog(this, url, dark, true);
+            localPreviewDialog.show();
+        } catch (Exception e) {
+            Log.w(TAG, "failed opening native browser LocalPreviewDialog", e);
         }
     }
 

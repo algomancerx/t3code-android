@@ -18,6 +18,7 @@ import android.graphics.drawable.StateListDrawable;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Build;
+import android.text.InputType;
 import android.text.TextUtils;
 import android.util.Log;
 import android.util.TypedValue;
@@ -27,12 +28,15 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.webkit.SslErrorHandler;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -51,10 +55,16 @@ public final class LocalPreviewDialog extends Dialog {
     private final WebView previewWebView;
     private final TextView urlView;
     private final ProgressBar progressBar;
+    private final boolean allowExternal;
     private boolean destroyed = false;
 
     public LocalPreviewDialog(Activity activity, String initialUrl, boolean darkTheme) {
+        this(activity, initialUrl, darkTheme, false);
+    }
+
+    public LocalPreviewDialog(Activity activity, String initialUrl, boolean darkTheme, boolean allowExternal) {
         super(activity, android.R.style.Theme_DeviceDefault_NoActionBar);
+        this.allowExternal = allowExternal;
         requestWindowFeature(Window.FEATURE_NO_TITLE);
 
         int bgColor = darkTheme ? 0xFF101010 : 0xFFFFFFFF;
@@ -104,33 +114,87 @@ public final class LocalPreviewDialog extends Dialog {
         dotParams.rightMargin = dp(activity, 8);
         urlPill.addView(statusDot, dotParams);
 
-        urlView = new TextView(activity);
-        urlView.setText(initialUrl);
-        urlView.setSingleLine(true);
-        urlView.setEllipsize(TextUtils.TruncateAt.END);
-        urlView.setTextColor(subTextColor);
-        urlView.setTypeface(Typeface.MONOSPACE);
-        urlView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        urlView.setGravity(Gravity.CENTER_VERTICAL);
-        urlPill.addView(urlView, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
+        if (allowExternal) {
+            final EditText urlInput = new EditText(activity);
+            urlInput.setText(initialUrl);
+            urlInput.setHint("Search or enter URL");
+            urlInput.setHintTextColor(subTextColor);
+            urlInput.setSingleLine(true);
+            urlInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+            urlInput.setImeOptions(EditorInfo.IME_ACTION_GO);
+            urlInput.setBackground(null);
+            urlInput.setPadding(0, 0, 0, 0);
+            urlInput.setTextColor(textColor);
+            urlInput.setTypeface(Typeface.MONOSPACE);
+            urlInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            urlInput.setGravity(Gravity.CENTER_VERTICAL);
+            urlInput.setSelectAllOnFocus(true);
+            urlInput.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+                @Override
+                public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                    boolean isEnter = event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                            && event.getAction() == KeyEvent.ACTION_DOWN;
+                    if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE || isEnter) {
+                        String target = normalizeUserUrl(v.getText() != null ? v.getText().toString() : "");
+                        if (isAllowedWebUrl(target)) {
+                            previewWebView.loadUrl(target);
+                        }
+                        v.clearFocus();
+                        InputMethodManager imm = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
+                        if (imm != null) {
+                            imm.hideSoftInputFromWindow(v.getWindowToken(), 0);
+                        }
+                        return true;
+                    }
+                    return false;
+                }
+            });
+            urlView = urlInput;
+            urlPill.addView(urlView, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
+            statusDot.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    CharSequence current = urlView.getText();
+                    if (current == null || current.length() == 0) {
+                        return;
+                    }
+                    ClipboardManager cm = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) {
+                        cm.setPrimaryClip(ClipData.newPlainText("Preview URL", current));
+                        Toast.makeText(activity, "URL copied", Toast.LENGTH_SHORT).show();
+                    }
+                }
+            });
+        } else {
+            urlView = new TextView(activity);
+            urlView.setText(initialUrl);
+            urlView.setSingleLine(true);
+            urlView.setEllipsize(TextUtils.TruncateAt.END);
+            urlView.setTextColor(subTextColor);
+            urlView.setTypeface(Typeface.MONOSPACE);
+            urlView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            urlView.setGravity(Gravity.CENTER_VERTICAL);
+            urlPill.addView(urlView, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
 
-        View.OnClickListener copyUrlListener = new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                CharSequence current = urlView.getText();
-                if (current == null || current.length() == 0) {
-                    return;
+            View.OnClickListener copyUrlListener = new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    CharSequence current = urlView.getText();
+                    if (current == null || current.length() == 0) {
+                        return;
+                    }
+                    ClipboardManager cm = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) {
+                        cm.setPrimaryClip(ClipData.newPlainText("Preview URL", current));
+                        Toast.makeText(activity, "URL copied", Toast.LENGTH_SHORT).show();
+                    }
                 }
-                ClipboardManager cm = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
-                if (cm != null) {
-                    cm.setPrimaryClip(ClipData.newPlainText("Preview URL", current));
-                    Toast.makeText(activity, "URL copied", Toast.LENGTH_SHORT).show();
-                }
-            }
-        };
-        urlPill.setOnClickListener(copyUrlListener);
-        urlView.setOnClickListener(copyUrlListener);
+            };
+            urlPill.setOnClickListener(copyUrlListener);
+            urlView.setOnClickListener(copyUrlListener);
+        }
 
         LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(
                 0, dp(activity, 40), 1.0f);
@@ -174,7 +238,7 @@ public final class LocalPreviewDialog extends Dialog {
         previewWebView = new WebView(activity);
         previewWebView.setBackgroundColor(bgColor);
         configureIsolatedSettings(previewWebView);
-        previewWebView.setWebViewClient(new LoopbackOnlyWebViewClient());
+        previewWebView.setWebViewClient(new PreviewWebViewClient());
         previewWebView.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onProgressChanged(WebView view, int newProgress) {
@@ -259,7 +323,7 @@ public final class LocalPreviewDialog extends Dialog {
             }
         });
 
-        if (isAllowedLoopbackUrl(initialUrl)) {
+        if (isUrlAllowed(initialUrl)) {
             previewWebView.loadUrl(initialUrl.trim());
         }
     }
@@ -314,6 +378,58 @@ public final class LocalPreviewDialog extends Dialog {
         return "127.0.0.1".equals(host) || "localhost".equalsIgnoreCase(host);
     }
 
+    public static boolean isAllowedWebUrl(String rawUrl) {
+        if (rawUrl == null) {
+            return false;
+        }
+        String trimmed = rawUrl.trim();
+        if (trimmed.isEmpty()) {
+            return false;
+        }
+        try {
+            return isAllowedWebUri(Uri.parse(trimmed));
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    public static boolean isAllowedWebUri(Uri uri) {
+        if (uri == null || uri.getUserInfo() != null) {
+            return false;
+        }
+        String scheme = uri.getScheme();
+        if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
+            return false;
+        }
+        String host = uri.getHost();
+        return host != null && !host.trim().isEmpty();
+    }
+
+    private boolean isUrlAllowed(String rawUrl) {
+        return allowExternal ? isAllowedWebUrl(rawUrl) : isAllowedLoopbackUrl(rawUrl);
+    }
+
+    private boolean isUriAllowed(Uri uri) {
+        return allowExternal ? isAllowedWebUri(uri) : isAllowedLoopbackUri(uri);
+    }
+
+    private static String normalizeUserUrl(String raw) {
+        String s = raw == null ? "" : raw.trim();
+        if (s.isEmpty()) {
+            return "https://www.google.com";
+        }
+        if (s.startsWith("http://") || s.startsWith("https://")) {
+            return s;
+        }
+        if (s.matches("^(localhost|127\\.0\\.0\\.1)(:\\d+)?(/.*)?$")) {
+            return "http://" + s;
+        }
+        if (!s.contains(" ") && s.contains(".")) {
+            return "https://" + s;
+        }
+        return "https://www.google.com/search?q=" + Uri.encode(s);
+    }
+
     private void destroyWebView() {
         if (destroyed) {
             return;
@@ -333,7 +449,7 @@ public final class LocalPreviewDialog extends Dialog {
         }
     }
 
-    private final class LoopbackOnlyWebViewClient extends WebViewClient {
+    private final class PreviewWebViewClient extends WebViewClient {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             if (request == null || request.getUrl() == null) {
@@ -343,8 +459,8 @@ public final class LocalPreviewDialog extends Dialog {
             if ("about".equalsIgnoreCase(uri.getScheme())) {
                 return false;
             }
-            if (!isAllowedLoopbackUri(uri)) {
-                Log.w(TAG, "blocked non-loopback navigation in LocalPreviewDialog: "
+            if (!isUriAllowed(uri)) {
+                Log.w(TAG, "blocked disallowed navigation in LocalPreviewDialog: "
                         + SensitiveDataRedactor.safeUrl(uri.toString()));
                 return true;
             }
@@ -357,8 +473,8 @@ public final class LocalPreviewDialog extends Dialog {
             if (url == null || "about:blank".equals(url)) {
                 return false;
             }
-            if (!isAllowedLoopbackUrl(url)) {
-                Log.w(TAG, "blocked non-loopback navigation in LocalPreviewDialog: "
+            if (!isUrlAllowed(url)) {
+                Log.w(TAG, "blocked disallowed navigation in LocalPreviewDialog: "
                         + SensitiveDataRedactor.safeUrl(url));
                 return true;
             }
@@ -367,7 +483,7 @@ public final class LocalPreviewDialog extends Dialog {
 
         @Override
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
-            if (url != null && !"about:blank".equals(url) && !isAllowedLoopbackUrl(url)) {
+            if (url != null && !"about:blank".equals(url) && !isUrlAllowed(url)) {
                 view.stopLoading();
                 return;
             }

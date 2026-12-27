@@ -1389,4 +1389,103 @@
   document.addEventListener('touchcancel', function () {
     swipeMode = '';
   }, { passive: true });
+
+  // Native Android WebView replacement for T3's desktop headless Chromium Browser tab
+  function normalizeBrowserUrl(raw) {
+    var s = String(raw || '').trim();
+    if (!s) return 'https://www.google.com';
+    if (/^https?:\/\//i.test(s)) return s;
+    if (/^(localhost|127\.0\.0\.1)(:\d+)?(\/.*)?$/i.test(s)) return 'http://' + s;
+    if (s.indexOf(' ') === -1 && s.indexOf('.') !== -1) return 'https://' + s;
+    return 'https://www.google.com/search?q=' + encodeURIComponent(s);
+  }
+
+  function openInNativeBrowser(rawUrl) {
+    var url = normalizeBrowserUrl(rawUrl);
+    if (bridge && typeof bridge.openBrowser === 'function') {
+      try {
+        if (bridge.openBrowser(token, url)) return true;
+      } catch (_) {}
+    }
+    if (bridge && typeof bridge.openLocalPreview === 'function' && /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(url)) {
+      try { return Boolean(bridge.openLocalPreview(token, url)); } catch (_) {}
+    }
+    return false;
+  }
+
+  function getBrowserTabUrlInput() {
+    return document.querySelector('input[placeholder="Search or enter URL"], input[aria-label="Search or enter URL"]');
+  }
+
+  function patchBrowserHostSetup() {
+    if (document.querySelector('[data-t3-android-browser-card="1"]')) return;
+    var hostErr = null;
+    var candidates = document.querySelectorAll('div, p');
+    for (var i = 0; i < candidates.length; i++) {
+      var el = candidates[i];
+      if (el.children.length > 6 || el.getAttribute('data-t3-android-browser-patched') === '1') continue;
+      var txt = (el.textContent || '');
+      if (
+        (txt.indexOf('missing libraries its browser needs') !== -1 ||
+          txt.indexOf('blocks the sandbox its browser runs in') !== -1) &&
+        txt.indexOf('t3 browser setup') !== -1
+      ) {
+        hostErr = el;
+      }
+    }
+    if (!hostErr) return;
+    hostErr.setAttribute('data-t3-android-browser-patched', '1');
+    for (var j = 0; j < hostErr.children.length; j++) {
+      hostErr.children[j].style.display = 'none';
+    }
+    var card = document.createElement('div');
+    card.setAttribute('data-t3-android-browser-card', '1');
+    card.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:12px;max-width:300px;padding:16px;text-align:center;';
+
+    var title = document.createElement('div');
+    title.textContent = 'Native Android Browser';
+    title.style.cssText = 'font-size:14px;font-weight:600;color:var(--foreground,inherit);';
+
+    var desc = document.createElement('div');
+    desc.textContent = 'Linux Chromium is not bundled on Android. Open URLs or localhost previews in the native Android WebView instead.';
+    desc.style.cssText = 'font-size:12px;line-height:1.45;opacity:0.75;color:var(--foreground,inherit);';
+
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = 'Open Browser';
+    btn.style.cssText = 'min-height:40px;padding:0 18px;border-radius:10px;border:1px solid var(--border,rgba(128,128,128,0.35));background:var(--primary,#18181b);color:var(--primary-foreground,#ffffff);font-size:13px;font-weight:600;cursor:pointer;';
+    btn.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      var input = getBrowserTabUrlInput();
+      openInNativeBrowser(input ? input.value : '');
+    });
+
+    card.appendChild(title);
+    card.appendChild(desc);
+    card.appendChild(btn);
+    hostErr.appendChild(card);
+  }
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter') return;
+    var t = e.target;
+    if (!t || t.tagName !== 'INPUT') return;
+    var ph = (t.getAttribute('placeholder') || '') + ' ' + (t.getAttribute('aria-label') || '');
+    if (ph.indexOf('Search or enter URL') === -1) return;
+    var val = (t.value || '').trim();
+    if (!val) return;
+    if (openInNativeBrowser(val)) {
+      e.preventDefault();
+      e.stopPropagation();
+      try { t.blur(); } catch (_) {}
+    }
+  }, true);
+
+  var origRunUiPassWithBrowser = runUiPass;
+  runUiPass = function () {
+    origRunUiPassWithBrowser();
+    patchBrowserHostSetup();
+  };
+  setTimeout(patchBrowserHostSetup, 300);
 })();

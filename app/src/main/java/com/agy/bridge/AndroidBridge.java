@@ -192,6 +192,28 @@ public final class AndroidBridge {
         return true;
     }
 
+    /** Opens an isolated bridge-free native Android WebView browser for HTTP/HTTPS URLs. */
+    @JavascriptInterface
+    public boolean openBrowser(String token, final String url) {
+        if (!matchesNativeBridgeToken(token)) {
+            return false;
+        }
+        if (!LocalPreviewDialog.isAllowedWebUrl(url)) {
+            return false;
+        }
+        final MainActivity act = activityRef != null ? activityRef.get() : MainActivity.activeActivity;
+        if (act == null) {
+            return false;
+        }
+        act.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                act.openNativeBrowser(url);
+            }
+        });
+        return true;
+    }
+
     /**
      * Opens the official Antigravity Remote Control portal (https://antigravity.google.com)
      * in an in-app Chrome Custom Tab (with system browser fallback) so the user can drive
