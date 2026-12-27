@@ -711,26 +711,82 @@
     }
   }
 
-  // Android back-button hook for two-level mobile Settings navigation
+  function isRootHomeRoute() {
+    var loc = window.location;
+    if (!loc) return true;
+    var p = loc.pathname || '/';
+    var s = loc.search || '';
+    var h = loc.hash || '';
+    return (p === '/' || p === '') && s === '' && (h === '' || h.indexOf('#token=') === 0);
+  }
+
+  function findOpenOverlay() {
+    var selectors = '[role="dialog"], [aria-modal="true"], [data-state="open"][role="menu"], [data-state="open"][role="listbox"]';
+    var list = document.querySelectorAll(selectors);
+    for (var i = list.length - 1; i >= 0; i--) {
+      var el = list[i];
+      if (!el || !el.isConnected) continue;
+      if (el.getAttribute('aria-hidden') === 'true') continue;
+      var r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) return el;
+    }
+    return null;
+  }
+
+  // Android back-button hook: Settings -> overlays/drawers -> SPA history -> home (never abruptly exits a conversation)
+  var spaDepth = 0;
   window.__t3HandleBack = function () {
-    if (window.innerWidth > 767) return false;
-    var shell = document.querySelector('[data-t3-settings-shell="1"]');
-    if (!shell) return false;
-    var view = shell.getAttribute('data-t3-settings-view');
-    if (view === 'detail') {
-      shell.setAttribute('data-t3-settings-view', 'menu');
+    // 1. Two-level mobile Settings (Detail -> Menu -> Close)
+    if (window.innerWidth <= 767) {
+      var shell = document.querySelector('[data-t3-settings-shell="1"]');
+      if (shell) {
+        var view = shell.getAttribute('data-t3-settings-view');
+        if (view === 'detail') {
+          shell.setAttribute('data-t3-settings-view', 'menu');
+          return true;
+        }
+        if (view === 'menu') {
+          var closeBtn = shell.querySelector('.t3-mob-settings-close');
+          if (closeBtn) {
+            closeBtn.click();
+            return true;
+          }
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+          return true;
+        }
+      }
+    }
+
+    // 2. Dismiss open dialogs, drawers, sheets, or menus before navigating away
+    var overlay = findOpenOverlay();
+    if (overlay) {
+      overlay.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
       return true;
     }
-    if (view === 'menu') {
-      var closeBtn = shell.querySelector('.t3-mob-settings-close');
-      if (closeBtn) {
-        closeBtn.click();
+
+    // 3. Step back through SPA navigation history tracked via pushState
+    if (spaDepth > 0 && window.history && typeof window.history.back === 'function') {
+      spaDepth = Math.max(0, spaDepth - 1);
+      window.history.back();
+      return true;
+    }
+
+    // 4. If currently inside a conversation or non-home sub-route, return home instead of exiting
+    if (!isRootHomeRoute() && !isPairingRoute()) {
+      if (window.history && window.history.length > 1 && typeof window.history.back === 'function') {
+        window.history.back();
         return true;
       }
-      var esc = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true });
-      document.dispatchEvent(esc);
-      return true;
+      if (window.history && typeof window.history.pushState === 'function') {
+        window.history.pushState({}, '', '/');
+        try {
+          window.dispatchEvent(new PopStateEvent('popstate'));
+        } catch (_) {}
+        return true;
+      }
     }
+
     return false;
   };
 
@@ -786,7 +842,12 @@
     if (typeof window.history.pushState === 'function') {
       var origPushState = window.history.pushState;
       window.history.pushState = function () {
+        var prevRoute = getCurrentRoute();
         var res = origPushState.apply(this, arguments);
+        var nextRoute = getCurrentRoute();
+        if (nextRoute !== prevRoute && !isPairingRoute()) {
+          spaDepth++;
+        }
         onRouteChange();
         return res;
       };
@@ -800,7 +861,10 @@
       };
     }
   }
-  window.addEventListener('popstate', onRouteChange);
+  window.addEventListener('popstate', function () {
+    if (spaDepth > 0) spaDepth = Math.max(0, spaDepth - 1);
+    onRouteChange();
+  });
   window.addEventListener('hashchange', onRouteChange);
   window.addEventListener('resize', function () {
     lastFallbackEditor = null;

@@ -21,6 +21,7 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.Toast;
 
 import org.json.JSONObject;
 
@@ -67,6 +68,7 @@ public class MainActivity extends Activity
     private static final long SPLASH_TIMEOUT_MS = 180000;
     private static final long POLL_STARTUP_INTERVAL_MS = 50;
     private static final long POLL_READY_INTERVAL_MS = 1000;
+    private static final long BACK_EXIT_WINDOW_MS = 2000;
 
     public static volatile MainActivity activeActivity;
 
@@ -92,6 +94,7 @@ public class MainActivity extends Activity
     private boolean activityResumed = false;
     private int loadedGeneration = -1;
     private long splashDeadline;
+    private long lastBackPressMs = 0L;
     private final List<String> pendingSharedPayloads = new ArrayList<>();
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -645,19 +648,36 @@ public class MainActivity extends Activity
     public void onBackPressed() {
         final WebView wv = webViewHost != null ? webViewHost.getWebView() : null;
         if (wv == null) {
-            super.onBackPressed();
+            handleExitBackPress();
             return;
         }
         wv.evaluateJavascript(
                 "(function(){return window.__t3HandleBack ? window.__t3HandleBack() : false;})()",
                 value -> {
-                    if ("true".equals(value)) {
+                    if (isFinishing() || isDestroyed()) {
                         return;
                     }
-                    if (!BackNavigator.handle(wv)) {
-                        MainActivity.super.onBackPressed();
+                    if ("true".equals(value)) {
+                        lastBackPressMs = 0L;
+                        return;
                     }
+                    if (BackNavigator.handle(wv)) {
+                        lastBackPressMs = 0L;
+                        return;
+                    }
+                    handleExitBackPress();
                 });
+    }
+
+    private void handleExitBackPress() {
+        long now = System.currentTimeMillis();
+        if (now - lastBackPressMs < BACK_EXIT_WINDOW_MS) {
+            lastBackPressMs = 0L;
+            super.onBackPressed();
+            return;
+        }
+        lastBackPressMs = now;
+        Toast.makeText(this, "Press back again to exit", Toast.LENGTH_SHORT).show();
     }
 
 
