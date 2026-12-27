@@ -55,6 +55,21 @@
       '    font-size: 15px !important;',
       '    line-height: 1.45 !important;',
       '  }',
+      '  /* Keep composer model picker anchored left beside attach button (no left<->right jump) */',
+      '  [data-chat-composer-controls="footer"] {',
+      '    justify-content: flex-start !important;',
+      '    gap: 4px !important;',
+      '  }',
+      '  [data-chat-composer-footer="true"] {',
+      '    align-items: center !important;',
+      '  }',
+      '  [data-chat-composer-transition-actions="true"] {',
+      '    align-items: center !important;',
+      '    gap: 8px !important;',
+      '  }',
+      '  [data-chat-composer-resting-controls="true"] {',
+      '    align-items: center !important;',
+      '  }',
       '  /* Preserve compact switch geometry & crisp icon alignment everywhere */',
       '  [role="switch"] { min-height: 0 !important; flex-shrink: 0; }',
       '  /* Native two-level mobile Settings UI (replaces cramped left icon rail) */',
@@ -131,13 +146,9 @@
       '    transition: transform 120ms ease-out, background-color 140ms ease;',
       '  }',
       '  .t3-mob-settings-back:active { transform: scale(0.97); }',
-      '  /* Slim scrollbars, isolated code scrolling, and subtle active composer focus ring */',
+      '  /* Slim scrollbars and isolated code scrolling */',
       '  [data-chat-canvas] .messages-timeline-scroll, [data-t3-settings-main="1"] { scrollbar-width: thin; }',
       '  [data-chat-canvas] pre { overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }',
-      '  [data-chat-composer-form]:focus-within {',
-      '    box-shadow: 0 0 0 2px rgba(37,99,235,0.35), 0 4px 16px rgba(0,0,0,0.12) !important;',
-      '    transition: box-shadow 150ms ease-out !important;',
-      '  }',
       '  .t3-mob-install-btn { transition: transform 120ms ease-out, opacity 140ms ease, background-color 140ms ease; }',
       '  .t3-mob-install-btn:active { transform: scale(0.97); }',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] .t3-mob-settings-back { display: none !important; }',
@@ -822,10 +833,34 @@
       var el = list[i];
       if (!el || !el.isConnected) continue;
       if (el.getAttribute('aria-hidden') === 'true') continue;
+      if (el.getAttribute('data-state') === 'closed') continue;
+      var style = window.getComputedStyle ? window.getComputedStyle(el) : null;
+      if (style && (style.display === 'none' || style.visibility === 'hidden' || style.pointerEvents === 'none')) continue;
       var r = el.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) return el;
+      if (r.width <= 0 || r.height <= 0) continue;
+      // Ignore keepMounted offscreen mobile drawers/sidebars
+      if (r.right <= 2 || r.left >= window.innerWidth - 2) continue;
+      return el;
     }
     return null;
+  }
+
+  function isSidebarOpen() {
+    var mob = document.querySelector('[data-slot="sidebar"][data-mobile="true"], [data-sidebar="sidebar"][data-mobile="true"]');
+    if (mob) {
+      if (mob.getAttribute('data-state') === 'open') return true;
+      var mr = mob.getBoundingClientRect();
+      if (mob.getAttribute('aria-hidden') !== 'true' && mr.width > 0 && mr.right > 16 && mr.left < window.innerWidth - 16) {
+        return true;
+      }
+      return false;
+    }
+    var wrap = document.querySelector('[data-slot="sidebar-wrapper"][data-sidebar-state="expanded"]');
+    return Boolean(wrap && window.innerWidth <= 767);
+  }
+
+  function isEmptyComposerScreen() {
+    return isRootHomeRoute() || Boolean(document.querySelector('[data-chat-composer-overlay="true"]'));
   }
 
   // Android back-button hook: Settings -> overlays/drawers -> SPA history -> home (never abruptly exits a conversation)
@@ -1114,7 +1149,9 @@
 
   function updateScrollBottomBtn() {
     scrollRafPending = false;
-    if (window.innerWidth > 767 || isPairingRoute() || findOpenOverlay()) {
+    // Defer to T3 Code's built-in scroll-to-end button when present
+    if (window.innerWidth > 767 || isPairingRoute() || findOpenOverlay()
+        || document.querySelector('[data-scroll-to-end]')) {
       if (scrollBottomBtn) scrollBottomBtn.classList.remove('is-visible');
       return;
     }
@@ -1220,17 +1257,33 @@
 
   // 6. Swipe gestures:
   //    - Settings Detail: swipe right -> back to Settings Menu
-  //    - Home empty area: swipe right -> open sidebar; swipe down -> dismiss keyboard
-  //    - Conversation left band (40..120px): swipe right -> open sidebar
+  //    - Home / empty composer screen: swipe right -> open sidebar; swipe down -> dismiss keyboard
+  //    - Conversation left half (28px..55% width): swipe right -> open sidebar
   function findSidebarTrigger() {
-    var direct = document.querySelector(
-      'button[data-sidebar="trigger"], button[aria-label*="sidebar" i], button[aria-label*="thread" i], button[aria-label*="history" i], button[aria-label*="menu" i]'
+    // 1. Exact T3 Code sidebar trigger OUTSIDE any keepMounted sidebar drawer
+    var triggers = document.querySelectorAll('button[data-sidebar="trigger"], button[data-slot="sidebar-trigger"]');
+    for (var t = 0; t < triggers.length; t++) {
+      var btn = triggers[t];
+      if (btn.closest && btn.closest('[data-slot="sidebar"], [data-sidebar="sidebar"]')) continue;
+      var br = btn.getBoundingClientRect();
+      if (br.width > 0 && br.height > 0) return btn;
+    }
+    // 2. Fallback accessible label outside sidebar
+    var labeled = document.querySelectorAll(
+      'button[aria-label*="sidebar" i], button[aria-label*="Toggle Sidebar" i], button[aria-label*="thread" i], button[aria-label*="history" i], button[aria-label*="menu" i]'
     );
-    if (direct && direct.offsetParent !== null) return direct;
+    for (var j = 0; j < labeled.length; j++) {
+      var lb = labeled[j];
+      if (lb.closest && lb.closest('[data-slot="sidebar"], [data-sidebar="sidebar"]')) continue;
+      var lr = lb.getBoundingClientRect();
+      if (lr.width > 0 && lr.height > 0) return lb;
+    }
+    // 3. Fallback top-left header button
     var hdrs = document.querySelectorAll('header');
     for (var h = 0; h < hdrs.length; h++) {
       var btns = hdrs[h].querySelectorAll('button');
       for (var i = 0; i < btns.length; i++) {
+        if (btns[i].closest && btns[i].closest('[data-slot="sidebar"], [data-sidebar="sidebar"]')) continue;
         var r = btns[i].getBoundingClientRect();
         if (r.width > 0 && r.width <= 60 && r.left < 80 && r.top < 100) {
           return btns[i];
@@ -1240,14 +1293,25 @@
     return null;
   }
 
+  function hasHorizontalScrollAncestor(el) {
+    var node = el;
+    for (var d = 0; node && d < 6; d++) {
+      if (node.scrollWidth > node.clientWidth + 4) {
+        var ox = window.getComputedStyle ? window.getComputedStyle(node).overflowX : '';
+        if (ox === 'auto' || ox === 'scroll') return true;
+      }
+      node = node.parentElement;
+    }
+    return false;
+  }
+
   var swipeStartX = 0;
   var swipeStartY = 0;
   var swipeStartTime = 0;
   var swipeMode = ''; // 'settings' | 'home' | 'convo-edge' | ''
-  var SWIPE_EDGE_GUARD_PX = 40;
-  var SWIPE_CONVO_BAND_MAX_PX = 120;
-  var SWIPE_MIN_DIST_PX = 60;
-  var SWIPE_MAX_DURATION_MS = 600;
+  var SWIPE_EDGE_GUARD_PX = 28;
+  var SWIPE_MIN_DIST_PX = 48;
+  var SWIPE_MAX_DURATION_MS = 700;
   var SWIPE_IGNORE_SELECTOR =
     '.composer-tiptap, .ProseMirror, [data-chat-composer-form], [data-chat-composer-stack], ' +
     'textarea, input, select, button, a, [role="button"], [role="slider"], [role="dialog"], ' +
@@ -1265,11 +1329,13 @@
     var settingsShell = document.querySelector('[data-t3-settings-shell="1"][data-t3-settings-view="detail"]');
     if (settingsShell) {
       swipeMode = 'settings';
-    } else if (findOpenOverlay()) {
+    } else if (findOpenOverlay() || isSidebarOpen()) {
       return;
-    } else if (isRootHomeRoute()) {
+    } else if (hasHorizontalScrollAncestor(target)) {
+      return;
+    } else if (isEmptyComposerScreen()) {
       swipeMode = 'home';
-    } else if (t.clientX <= SWIPE_CONVO_BAND_MAX_PX) {
+    } else if (t.clientX <= window.innerWidth * 0.55) {
       swipeMode = 'convo-edge';
     } else {
       return;
