@@ -58,6 +58,7 @@ public final class ProviderInstaller {
             public void run() {
                 Process proc = null;
                 try {
+                    RootfsInstaller.ensureExtrasInstalled(rm);
                     String[] cmd = RootfsLauncher.buildGuestCommand(
                             rm,
                             "/usr/local/bin/node",

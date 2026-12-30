@@ -26,8 +26,18 @@ import java.util.UUID;
 public final class RootfsInstaller {
 
     private static final String TAG = "RootfsInstaller";
+    private static final Object EXTRAS_LOCK = new Object();
 
     private RootfsInstaller() {
+    }
+
+    /** Returns true when this APK bundles deferred rootfs extras (node/npm, heavy wasm/fonts, optional deps). */
+    public static boolean hasBundledExtras(Context ctx) {
+        try (InputStream ignored = ctx.getAssets().open(RuntimePaths.ROOTFS_EXTRAS_ARCHIVE_ASSET)) {
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     /** Returns true when this APK bundles the Ubuntu rootfs assets. */
@@ -43,7 +53,8 @@ public final class RootfsInstaller {
         Context ctx = rm.appContext();
         File rootfsDir = rm.getRootfsDir();
         String expectedHash = getAssetManifestHash(ctx);
-        boolean upToDate = isRootfsUpToDate(rootfsDir, expectedHash);
+        boolean hasExtras = hasBundledExtras(ctx);
+        boolean upToDate = isRootfsUpToDate(rootfsDir, expectedHash, hasExtras);
 
         if (!upToDate) {
             Log.i(TAG, "extracting Ubuntu ARM64 rootfs (first launch or runtime update)");
@@ -79,7 +90,7 @@ public final class RootfsInstaller {
                     }
                 }
                 File nodeBin = new File(stagingDir, "usr/local/bin/node");
-                if (!nodeBin.isFile()) {
+                if (!hasExtras && !nodeBin.isFile()) {
                     throw new IOException("rootfs extraction incomplete: missing " + nodeBin);
                 }
 
@@ -149,7 +160,90 @@ public final class RootfsInstaller {
         }
     }
 
-    private static boolean isRootfsUpToDate(File rootfsDir, String expectedHash) {
+    /** Starts asynchronous extraction of deferred rootfs extras (safe to call repeatedly). */
+    public static void installExtrasInBackground(final RuntimeManager rm) {
+        if (rm == null) {
+            return;
+        }
+        final Context ctx = rm.appContext();
+        if (!hasBundledExtras(ctx)) {
+            return;
+        }
+        Thread worker = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    ensureExtrasInstalled(rm);
+                } catch (Exception e) {
+                    Log.w(TAG, "background rootfs extras extraction failed: " + e.getMessage());
+                }
+            }
+        }, "RootfsExtrasInstaller");
+        worker.setDaemon(true);
+        worker.setPriority(Thread.MIN_PRIORITY);
+        worker.start();
+    }
+
+    /** Ensures deferred rootfs extras are extracted into {@code rootfsDir} before callers use node/npm. */
+    public static void ensureExtrasInstalled(RuntimeManager rm) {
+        if (rm == null) {
+            return;
+        }
+        Context ctx = rm.appContext();
+        if (!hasBundledExtras(ctx)) {
+            return;
+        }
+        synchronized (EXTRAS_LOCK) {
+            File rootfsDir = rm.getRootfsDir();
+            String expectedHash = getAssetManifestHash(ctx);
+            if (isExtrasUpToDate(rootfsDir, expectedHash) || !rootfsDir.isDirectory()) {
+                return;
+            }
+            long t0 = System.currentTimeMillis();
+            Log.i(TAG, "extracting deferred rootfs extras in background");
+            try {
+                int count;
+                try (InputStream raw = ctx.getAssets().open(RuntimePaths.ROOTFS_EXTRAS_ARCHIVE_ASSET)) {
+                    count = RootfsTarExtractor.untarGz(raw, rootfsDir, false);
+                }
+                File usrLocalBin = new File(rootfsDir, "usr/local/bin");
+                if (usrLocalBin.isDirectory()) {
+                    File[] bins = usrLocalBin.listFiles();
+                    if (bins != null) {
+                        for (File b : bins) {
+                            if (b.isFile()) {
+                                FileModeUtil.setExec(b);
+                            }
+                        }
+                    }
+                }
+                AtomicFileWriter.writeText(new File(rootfsDir, RuntimePaths.ROOTFS_EXTRAS_MARKER), expectedHash + "\n");
+                Log.i(TAG, "extracted " + count + " rootfs extras entries in " + (System.currentTimeMillis() - t0) + "ms");
+            } catch (IOException e) {
+                throw new IllegalStateException("cannot unpack " + RuntimePaths.ROOTFS_EXTRAS_ARCHIVE_ASSET
+                        + " into " + rootfsDir + ": " + e.getMessage(), e);
+            }
+        }
+    }
+
+    private static boolean isExtrasUpToDate(File rootfsDir, String expectedHash) {
+        if (expectedHash == null || expectedHash.isEmpty()) {
+            return false;
+        }
+        File marker = new File(rootfsDir, RuntimePaths.ROOTFS_EXTRAS_MARKER);
+        File nodeBin = new File(rootfsDir, "usr/local/bin/node");
+        if (!marker.isFile() || !nodeBin.isFile()) {
+            return false;
+        }
+        try (FileInputStream in = new FileInputStream(marker)) {
+            String actual = IoUtil.readAll(in, "UTF-8").trim();
+            return expectedHash.equals(actual);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static boolean isRootfsUpToDate(File rootfsDir, String expectedHash, boolean hasExtras) {
         if (expectedHash == null || expectedHash.isEmpty()) {
             return false;
         }
@@ -158,7 +252,8 @@ public final class RootfsInstaller {
         File nodeBin = new File(rootfsDir, "usr/local/bin/node");
         File ldLinux = new File(rootfsDir, "lib/ld-linux-aarch64.so.1");
         File usrLdLinux = new File(rootfsDir, "usr/lib/ld-linux-aarch64.so.1");
-        if (!marker.isFile() || !t3Bin.isFile() || !nodeBin.isFile() || (!ldLinux.exists() && !usrLdLinux.exists())) {
+        if (!marker.isFile() || !t3Bin.isFile() || (!hasExtras && !nodeBin.isFile())
+                || (!ldLinux.exists() && !usrLdLinux.exists())) {
             return false;
         }
         try (FileInputStream in = new FileInputStream(marker)) {

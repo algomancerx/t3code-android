@@ -8,6 +8,7 @@ works on both x86_64/arm64 Linux hosts and on-device AGY build environments.
 
 Outputs:
   <out_dir>/assets/rootfs/rootfs-arm64-v8a.tar.gz
+  <out_dir>/assets/rootfs/rootfs-extras-arm64-v8a.tar.gz
   <out_dir>/assets/rootfs/manifest.json
   <out_dir>/lib/arm64-v8a/lib{proot,proot-loader,talloc,android-shmem}.so
   <out_dir>/lib/arm64-v8a/libtawcroot.so  (when Phase 2 compiler is available)
@@ -42,7 +43,29 @@ UBUNTU_URLS = [
 ]
 UBUNTU_SHA256 = "a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2"
 
-MANIFEST_SCHEMA = 4
+MANIFEST_SCHEMA = 5
+
+# Non-boot assets deferred to rootfs-extras-arm64-v8a.tar.gz (extracted asynchronously after coreReady).
+_EXTRAS_PREFIXES = (
+    "usr/share/doc/",
+    "usr/share/info/",
+    "usr/share/common-licenses/",
+    "opt/t3/node_modules/onnxruntime-node/",
+    "opt/t3/node_modules/onnxruntime-common/",
+    "opt/t3/node_modules/@transcribe-cpp/",
+    "opt/t3/node_modules/playwright-core/",
+    "opt/t3/node_modules/speech-rule-engine/",
+    "opt/t3/node_modules/@cursor/",
+)
+_EXTRAS_CLIENT_SUFFIXES = (".wasm", ".zst", ".glb")
+
+
+def _is_extras_entry(arcname: str) -> bool:
+    if arcname.startswith(_EXTRAS_PREFIXES):
+        return True
+    if arcname.startswith("opt/t3/client/assets/") and arcname.endswith(_EXTRAS_CLIENT_SUFFIXES):
+        return True
+    return False
 
 NODE_VERSION = os.environ.get("NODE_VERSION", "22.24.0")
 NODE_NAME = f"node-v{NODE_VERSION}-linux-arm64.tar.xz"
@@ -279,13 +302,17 @@ def build_rootfs(out_dir: Path) -> dict:
     # 4. Assemble rootfs-arm64-v8a.tar.gz (streaming, zero root needed, materializing hard links)
     archive_path = assets_rootfs / "rootfs-arm64-v8a.tar.gz"
     tmp_archive = assets_rootfs / "rootfs-arm64-v8a.tar.gz.part"
-    print(f"[*] Assembling Ubuntu rootfs + T3 v{T3_VERSION} -> {archive_path.name}...")
+    extras_path = assets_rootfs / "rootfs-extras-arm64-v8a.tar.gz"
+    tmp_extras = assets_rootfs / "rootfs-extras-arm64-v8a.tar.gz.part"
+    print(f"[*] Assembling Ubuntu rootfs + T3 v{T3_VERSION} -> {archive_path.name} + {extras_path.name}...")
 
     file_bytes_cache = {}
     hardlink_count = 0
     file_count = 0
+    extras_count = 0
 
-    with tarfile.open(tmp_archive, "w:gz", compresslevel=6) as out_tar:
+    with tarfile.open(tmp_archive, "w:gz", compresslevel=6) as out_tar, \
+            tarfile.open(tmp_extras, "w:gz", compresslevel=6) as extras_tar:
         # 4a. Copy Ubuntu Base entries (skip device nodes; materialize hard links as regular files)
         with tarfile.open(ubuntu_tgz, "r:gz") as ub_tar:
             for member in ub_tar.getmembers():
@@ -314,7 +341,11 @@ def build_rootfs(out_dir: Path) -> dict:
                     ti.uname = "root"
                     ti.gname = "root"
                     ti.mtime = member.mtime
-                    out_tar.addfile(ti, io.BytesIO(raw))
+                    if _is_extras_entry(rel):
+                        extras_tar.addfile(ti, io.BytesIO(raw))
+                        extras_count += 1
+                    else:
+                        out_tar.addfile(ti, io.BytesIO(raw))
                     file_count += 1
                 elif member.isdir():
                     _add_dir(out_tar, rel, member.mode & 0o777 or 0o755)
@@ -375,19 +406,22 @@ def build_rootfs(out_dir: Path) -> dict:
                 if not rel or rel == "." or _should_trim(rel):
                     continue
                 arcname = f"opt/t3/{rel}"
+                dst_tar = extras_tar if _is_extras_entry(arcname) else out_tar
                 if member.isdir():
-                    _add_dir(out_tar, arcname, member.mode & 0o777 or 0o755)
+                    _add_dir(dst_tar, arcname, member.mode & 0o777 or 0o755)
                 elif member.isfile():
                     raw = t3_tar.extractfile(member).read()
                     mode = 0o755 if (member.mode & 0o111 or rel == "t3") else 0o644
-                    _add_file_bytes(out_tar, arcname, raw, mode)
+                    _add_file_bytes(dst_tar, arcname, raw, mode)
+                    if dst_tar is extras_tar:
+                        extras_count += 1
                     t3_count += 1
                 elif member.issym():
                     ti = tarfile.TarInfo(name=arcname)
                     ti.type = tarfile.SYMTYPE
                     ti.linkname = member.linkname
                     ti.mode = 0o777
-                    out_tar.addfile(ti)
+                    dst_tar.addfile(ti)
 
         # 4g. Standalone Node.js LTS ARM64 (bin/node, npm, npx) into /usr/local/
         # Required on PATH by T3 Code's Antigravity ACP runtime installer & MCP stdio servers.
@@ -402,12 +436,13 @@ def build_rootfs(out_dir: Path) -> dict:
                     continue
                 arcname = f"usr/local/{rel}"
                 if member.isdir():
-                    _add_dir(out_tar, arcname, member.mode & 0o777 or 0o755)
+                    _add_dir(extras_tar, arcname, member.mode & 0o777 or 0o755)
                 elif member.isfile():
                     raw = node_tar.extractfile(member).read()
                     mode = 0o755 if (member.mode & 0o111 or rel.startswith("bin/")) else 0o644
-                    _add_file_bytes(out_tar, arcname, raw, mode)
+                    _add_file_bytes(extras_tar, arcname, raw, mode)
                     node_count += 1
+                    extras_count += 1
                 elif member.issym():
                     ti = tarfile.TarInfo(name=arcname)
                     ti.type = tarfile.SYMTYPE
@@ -417,11 +452,14 @@ def build_rootfs(out_dir: Path) -> dict:
                     ti.gid = 0
                     ti.uname = "root"
                     ti.gname = "root"
-                    out_tar.addfile(ti)
+                    extras_tar.addfile(ti)
 
     os.replace(tmp_archive, archive_path)
+    os.replace(tmp_extras, extras_path)
     archive_sha = _sha256(archive_path)
     archive_bytes = archive_path.stat().st_size
+    extras_sha = _sha256(extras_path)
+    extras_bytes = extras_path.stat().st_size
 
     manifest = {
         "schema": MANIFEST_SCHEMA,
@@ -432,14 +470,18 @@ def build_rootfs(out_dir: Path) -> dict:
         "archive": archive_path.name,
         "archiveSha256": archive_sha,
         "archiveBytes": archive_bytes,
+        "extrasArchive": extras_path.name,
+        "extrasArchiveSha256": extras_sha,
+        "extrasArchiveBytes": extras_bytes,
         "prootVersion": TERMUX_DEBS["proot"][0],
         "tawcrootBundled": tawcroot_built,
     }
     (assets_rootfs / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
-    print(f"[OK] Built {archive_path.name}: {archive_bytes / (1024 * 1024):.1f} MB "
+    print(f"[OK] Built {archive_path.name}: {archive_bytes / (1024 * 1024):.1f} MB, "
+          f"{extras_path.name}: {extras_bytes / (1024 * 1024):.1f} MB "
           f"(ubuntu files={file_count}, hardlinks materialized={hardlink_count}, t3 files={t3_count}, "
-          f"node files={node_count}, node=v{NODE_VERSION}, tawcroot={tawcroot_built})")
+          f"node files={node_count}, extras files={extras_count}, node=v{NODE_VERSION}, tawcroot={tawcroot_built})")
     return manifest
 
 

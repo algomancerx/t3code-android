@@ -73,6 +73,9 @@ public final class CoreServerService extends Service {
         if (destroyed || !daemonStarted.compareAndSet(false, true)) {
             return;
         }
+        if (runtime != null && runtime.isRootfsMode()) {
+            com.agy.runtime.RootfsInstaller.installExtrasInBackground(runtime);
+        }
         new Thread(() -> {
             try {
                 File daemonBin = new File(getFilesDir(), "usr/bin/agy-daemon");

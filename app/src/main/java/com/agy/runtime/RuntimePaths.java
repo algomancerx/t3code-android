@@ -10,8 +10,10 @@ public final class RuntimePaths {
     public static final String RUNTIME_ASSET = "runtime";
     public static final String ROOTFS_ASSET = "rootfs";
     public static final String ROOTFS_ARCHIVE_ASSET = ROOTFS_ASSET + "/rootfs-arm64-v8a.tar.gz";
+    public static final String ROOTFS_EXTRAS_ARCHIVE_ASSET = ROOTFS_ASSET + "/rootfs-extras-arm64-v8a.tar.gz";
     public static final String ROOTFS_MANIFEST_ASSET = ROOTFS_ASSET + "/manifest.json";
     public static final String ROOTFS_MARKER = ".installed";
+    public static final String ROOTFS_EXTRAS_MARKER = ".extras_installed";
 
     public static final String WEB_ASSET = "web";
     public static final String MANIFEST_ASSET = RUNTIME_ASSET + "/manifest.json";
