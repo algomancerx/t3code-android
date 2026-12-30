@@ -79,8 +79,11 @@ public final class RootfsLauncher {
     }
 
     public static String[] buildCommand(RuntimeManager rm) {
+        boolean useTawc = shouldUseTawcroot(rm.appContext(), rm.getRootfsDir());
+        lastLaunchUsedTawcroot = useTawc;
         return buildGuestCommand(
                 rm,
+                useTawc,
                 "/opt/t3/t3",
                 "serve",
                 "--mode",
@@ -98,6 +101,12 @@ public final class RootfsLauncher {
 
     /** Builds a PRoot/tawcroot command running {@code guestArgs} inside the Ubuntu 24.04 rootfs. */
     public static String[] buildGuestCommand(RuntimeManager rm, String... guestArgs) {
+        boolean useTawc = shouldUseTawcroot(rm.appContext(), rm.getRootfsDir());
+        return buildGuestCommand(rm, useTawc, guestArgs);
+    }
+
+    /** Builds a PRoot/tawcroot command with an explicit launcher choice (safe for concurrent subprocesses). */
+    public static String[] buildGuestCommand(RuntimeManager rm, boolean useTawc, String... guestArgs) {
         Context ctx = rm.appContext();
         File rootfsDir = rm.getRootfsDir();
         String nativeLibDir = ctx.getApplicationInfo().nativeLibraryDir;
@@ -111,9 +120,7 @@ public final class RootfsLauncher {
         File projects = ensureDir(new File(files, "projects"));
         File emptySelinux = ensureDir(new File(rootfsDir, "var/lib/t3code/empty"));
         File shmDir = ensureDir(new File(rootfsDir, "var/lib/t3code/shm"));
-
-        boolean useTawc = shouldUseTawcroot(ctx, rootfsDir);
-        lastLaunchUsedTawcroot = useTawc;
+        ensureDir(new File(rootfsDir, "root/.l2s"));
 
         List<String> cmd = new ArrayList<>();
         if (useTawc) {
@@ -204,8 +211,9 @@ public final class RootfsLauncher {
         cmd.add("-i");
         cmd.add("HOME=/root");
         cmd.add("USER=root");
+        cmd.add("LOGNAME=root");
         cmd.add("TMPDIR=/tmp");
-        cmd.add("PATH=/usr/local/bin:/opt/t3:/usr/sbin:/usr/bin:/sbin:/bin");
+        cmd.add("PATH=/usr/local/sbin:/usr/local/bin:/root/.local/bin:/root/.opencode/bin:/opt/t3:/usr/sbin:/usr/bin:/sbin:/bin");
         cmd.add("SHELL=/bin/bash");
         cmd.add("TERM=xterm-256color");
         cmd.add("LANG=C.UTF-8");
@@ -216,15 +224,28 @@ public final class RootfsLauncher {
         cmd.add("NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt");
         cmd.add("NODE_OPTIONS=--dns-result-order=ipv4first --import=/opt/t3/proot-dns.mjs");
         cmd.add("GODEBUG=netdns=go");
+        cmd.add("UV_USE_IO_URING=0");
+        cmd.add("IS_SANDBOX=1");
+        cmd.add("DISABLE_AUTOUPDATER=1");
+        cmd.add("MUSE_NO_AUTO_UPDATE=1");
         cmd.add("T3CODE_HOST=127.0.0.1");
         cmd.add("T3CODE_NO_BROWSER=1");
         cmd.add("T3CODE_HOME=/root/.t3");
         cmd.add("BROWSER=/usr/local/bin/xdg-open");
         cmd.add("DISPLAY=:0");
+        cmd.add("XDG_DATA_DIRS=/usr/local/share:/usr/share:/system");
         cmd.add("XDG_CONFIG_HOME=/root/.config");
         cmd.add("XDG_DATA_HOME=/root/.local/share");
+        cmd.add("XDG_CACHE_HOME=/root/.cache");
+        cmd.add("XDG_STATE_HOME=/root/.local/state");
         cmd.add("NPM_CONFIG_PREFIX=/usr/local");
         cmd.add("NPM_CONFIG_CACHE=/root/.npm");
+        cmd.add("NPM_CONFIG_PACKAGE_IMPORT_METHOD=copy");
+        cmd.add("npm_config_package_import_method=copy");
+        cmd.add("NPM_CONFIG_INCLUDE=optional");
+        cmd.add("NPM_CONFIG_AUDIT=false");
+        cmd.add("NPM_CONFIG_FUND=false");
+        cmd.add("NPM_CONFIG_UPDATE_NOTIFIER=false");
         cmd.add("AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1");
         cmd.add("AGY_ACP_FORCE_FILE_STORAGE=1");
         cmd.add("AGY_GATEWAY_PORT=" + SystemGatewayServer.getActivePort());
@@ -241,6 +262,11 @@ public final class RootfsLauncher {
 
     /** Host environment for libproot.so / libtawcroot.so itself (guest env is passed via /usr/bin/env -i). */
     public static void applyHostEnvironment(RuntimeManager rm, ProcessBuilder pb) {
+        applyHostEnvironment(rm, pb, lastLaunchUsedTawcroot);
+    }
+
+    /** Host environment tuned for either tawcroot (strips PROOT_* / LD_LIBRARY_PATH) or PRoot. */
+    public static void applyHostEnvironment(RuntimeManager rm, ProcessBuilder pb, boolean useTawc) {
         Context ctx = rm.appContext();
         String nativeLibDir = ctx.getApplicationInfo().nativeLibraryDir;
         File prootTmp = ensureDir(new File(ctx.getCacheDir(), "proot-tmp"));
@@ -252,11 +278,15 @@ public final class RootfsLauncher {
         env.put("TMPDIR", prootTmp.getAbsolutePath());
         env.put("ANDROID_ROOT", System.getenv("ANDROID_ROOT") != null ? System.getenv("ANDROID_ROOT") : "/system");
         env.put("ANDROID_DATA", System.getenv("ANDROID_DATA") != null ? System.getenv("ANDROID_DATA") : "/data");
-        if (nativeLibDir != null && !nativeLibDir.isEmpty()) {
-            env.put("LD_LIBRARY_PATH", nativeLibDir);
-            env.put("PROOT_LOADER", new File(nativeLibDir, LIB_PROOT_LOADER).getAbsolutePath());
+        if (!useTawc) {
+            if (nativeLibDir != null && !nativeLibDir.isEmpty()) {
+                env.put("LD_LIBRARY_PATH", nativeLibDir);
+                env.put("PROOT_LOADER", new File(nativeLibDir, LIB_PROOT_LOADER).getAbsolutePath());
+            }
+            File l2sDir = ensureDir(new File(rm.getRootfsDir(), "root/.l2s"));
+            env.put("PROOT_TMP_DIR", prootTmp.getAbsolutePath());
+            env.put("PROOT_L2S_DIR", l2sDir.getAbsolutePath());
         }
-        env.put("PROOT_TMP_DIR", prootTmp.getAbsolutePath());
     }
 
     /**

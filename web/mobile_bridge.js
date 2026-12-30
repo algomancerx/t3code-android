@@ -69,6 +69,22 @@
       '  }',
       '  [data-chat-composer-resting-controls="true"] {',
       '    align-items: center !important;',
+      '    min-height: 32px !important;',
+      '  }',
+      '  /* Match inactive/collapsed in-conversation prompt box to active/home silhouette */',
+      '  [data-chat-composer-mobile-collapsed="true"] button[data-chat-composer-transition-actions="true"] {',
+      '    position: absolute !important;',
+      '    right: 12px !important;',
+      '    bottom: 8px !important;',
+      '    z-index: 2 !important;',
+      '  }',
+      '  [data-chat-composer-mobile-collapsed="true"][data-t3-empty-composer="1"] button[data-chat-composer-transition-actions="true"] {',
+      '    background: var(--secondary, rgba(128,128,128,0.16)) !important;',
+      '    color: var(--muted-foreground, #71717a) !important;',
+      '    opacity: 1 !important;',
+      '  }',
+      '  [data-chat-composer-mobile-collapsed="true"] [data-chat-composer-transition-prompt="true"] {',
+      '    padding-inline-end: 0 !important;',
       '  }',
       '  /* Preserve compact switch geometry & crisp icon alignment everywhere */',
       '  [role="switch"] { min-height: 0 !important; flex-shrink: 0; }',
@@ -398,6 +414,7 @@
   function signalReady() {
     checkPairingPrompt();
     pinEmptyComposerToBottom();
+    syncCollapsedComposerEmptyState();
     injectProviderInstallButtons();
     revampMobileSettings();
     if (bridge && typeof bridge.onUiReady === 'function') {
@@ -409,39 +426,73 @@
     return window.__AG_NATIVE_BRIDGE_TOKEN__ || token || '';
   }
 
-  // 2c. On-demand 1-tap Provider CLI Installer (Codex, Claude, Gemini, OpenCode, Pi, Agy)
-  // Uses quote-agnostic regexes because T3 Code renders CLI names in backticks (`codex`, `claude`)
-  // and also shows "Install and manage <Provider>." -> "Not installed." in Setup -> Runtime.
+  // 2c. On-demand 1-tap Provider CLI Installer (Codex, Claude, OpenCode, Muse Code, Pi, Kiro, fx, Gemini)
+  // Uses quote-agnostic regexes because T3 Code renders CLI names in backticks (`codex`, `claude`, `opencode`, `muse`, ...)
+  // and emits "is not installed or not on PATH", "was not found", "Could not start", and "Install and manage <Provider>."
+  function makeProviderStatusRe(namePattern) {
+    var phrase = '(?:could not start|was not found|not found|is not installed|not installed|not on path|failed to start|failed to execute|failed to run)';
+    return new RegExp(
+      phrase + '[^\\n]{0,100}\\b(?:' + namePattern + ')\\b|\\b(?:' + namePattern + ')\\b[^\\n]{0,100}' + phrase,
+      'i'
+    );
+  }
+
   var PROVIDER_MATCHERS = [
     {
       id: 'codex',
+      displayName: 'Codex',
       label: 'Install Codex CLI',
-      statusRe: /(?:could not start|was not found|not found|failed to start)[^\n]{0,80}\bcodex\b|\bcodex\b[^\n]{0,80}(?:was not found|not found|could not start)/i,
+      statusRe: makeProviderStatusRe('codex'),
       runtimeRe: /install and manage codex\.?/i
     },
     {
       id: 'claude',
+      displayName: 'Claude',
       label: 'Install Claude CLI',
-      statusRe: /(?:could not start|was not found|not found|failed to start)[^\n]{0,80}\bclaude\b|\bclaude\b[^\n]{0,80}(?:was not found|not found|could not start)/i,
+      statusRe: makeProviderStatusRe('claude(?:-code)?|claude agent'),
       runtimeRe: /install and manage claude\.?/i
     },
     {
       id: 'opencode',
+      displayName: 'OpenCode',
       label: 'Install OpenCode CLI',
-      statusRe: /(?:could not start|was not found|not found|failed to start)[^\n]{0,80}\bopencode\b|\bopencode\b[^\n]{0,80}(?:was not found|not found|could not start)/i,
+      statusRe: makeProviderStatusRe('opencode'),
       runtimeRe: /install and manage opencode\.?/i
     },
     {
-      id: 'gemini',
-      label: 'Install Gemini CLI',
-      statusRe: /(?:could not start|was not found|not found|failed to start)[^\n]{0,80}\bgemini\b|\bgemini\b[^\n]{0,80}(?:was not found|not found|could not start)/i,
-      runtimeRe: /install and manage gemini\.?/i
+      id: 'muse',
+      displayName: 'Muse Code',
+      label: 'Install Muse Code CLI',
+      statusRe: makeProviderStatusRe('muse(?:-code)?|muse code'),
+      runtimeRe: /install and manage muse(?:\s+code)?\.?/i
     },
     {
       id: 'pi',
+      displayName: 'Pi',
       label: 'Install Pi CLI',
-      statusRe: /(?:could not start|was not found|not found|failed to start)[^\n]{0,80}\bpi\b|\bpi\b[^\n]{0,80}(?:was not found|not found|could not start)/i,
+      statusRe: makeProviderStatusRe('pi'),
       runtimeRe: /install and manage pi\.?/i
+    },
+    {
+      id: 'kiro',
+      displayName: 'Kiro',
+      label: 'Install Kiro CLI',
+      statusRe: makeProviderStatusRe('kiro-cli|kiro'),
+      runtimeRe: /install and manage kiro\.?/i
+    },
+    {
+      id: 'fx',
+      displayName: 'fx',
+      label: 'Install fx CLI',
+      statusRe: makeProviderStatusRe('fx'),
+      runtimeRe: /install and manage fx\.?/i
+    },
+    {
+      id: 'gemini',
+      displayName: 'Gemini',
+      label: 'Install Gemini CLI',
+      statusRe: makeProviderStatusRe('gemini'),
+      runtimeRe: /install and manage gemini\.?/i
     }
   ];
 
@@ -485,6 +536,7 @@
     var statusEl = document.createElement('div');
     statusEl.style.cssText = 'font-size:12px;color:var(--muted-foreground,#71717a);word-break:break-word;display:none;line-height:1.45;';
     var timer = null;
+    var refreshed = false;
 
     function applyState(st) {
       if (!st) return;
@@ -496,7 +548,7 @@
       if (st.state === 'installing') {
         btn.disabled = true;
         btn.style.opacity = '0.75';
-        btn.textContent = 'Installing ' + spec.id + '\u2026';
+        btn.textContent = 'Installing ' + (spec.displayName || spec.id) + '\u2026';
         if (timer) clearTimeout(timer);
         timer = setTimeout(poll, 1200);
       } else if (st.state === 'done') {
@@ -505,7 +557,10 @@
         btn.style.background = '#059669';
         btn.textContent = 'Installed \u2713 (Refreshing\u2026)';
         statusEl.style.color = dark ? '#34d399' : '#047857';
-        setTimeout(refreshProvidersList, 700);
+        if (!refreshed) {
+          refreshed = true;
+          setTimeout(refreshProvidersList, 700);
+        }
       } else if (st.state === 'error') {
         btn.disabled = false;
         btn.style.opacity = '1';
@@ -538,7 +593,7 @@
       btn.disabled = true;
       btn.style.opacity = '0.75';
       btn.style.background = '#2563eb';
-      btn.textContent = 'Installing ' + spec.id + '\u2026';
+      btn.textContent = 'Installing ' + (spec.displayName || spec.id) + '\u2026';
       statusEl.style.display = 'block';
       statusEl.style.color = 'var(--muted-foreground,#71717a)';
       statusEl.textContent = 'Installing\u2026';
@@ -615,13 +670,17 @@
       if (el.getAttribute && el.getAttribute('data-t3-install-provider')) continue;
 
       var txt = (el.textContent || '').trim();
-      if (!txt || txt.length > 260) continue;
+      if (!txt || txt.length > 340) continue;
 
       var lower = txt.toLowerCase();
       var hasRuntimeHint = el.childElementCount === 0 && lower.indexOf('install and manage') !== -1;
       var hasStatusHint = lower.indexOf('not found') !== -1 ||
+        lower.indexOf('not installed') !== -1 ||
+        lower.indexOf('not on path') !== -1 ||
         lower.indexOf('could not start') !== -1 ||
-        lower.indexOf('failed to start') !== -1;
+        lower.indexOf('failed to start') !== -1 ||
+        lower.indexOf('failed to execute') !== -1 ||
+        lower.indexOf('failed to run') !== -1;
       if (!hasRuntimeHint && !hasStatusHint) continue;
 
       if (el.closest && el.closest('[data-t3-install-provider], button')) continue;
@@ -652,8 +711,11 @@
           if (el.closest && el.closest('[role="button"], [role="switch"], label')) break;
           var card = el.parentElement;
           var inToggleRow = false;
-          for (var td = 0; card && td < 4; td++) {
-            if (card.querySelector && card.querySelector('[role="switch"], input[type="checkbox"]') && (card.textContent || '').length < 320) {
+          for (var td = 0; card && td < 3; td++) {
+            var cardText = (card.textContent || '');
+            // Detail Status cards live near "Display name" / "Usage access" toggles — never treat them as toggle rows.
+            if (/display name|usage access/i.test(cardText)) break;
+            if (card.querySelector && card.querySelector('[role="switch"], input[type="checkbox"]') && cardText.length < 320) {
               inToggleRow = true;
               break;
             }
@@ -860,10 +922,65 @@
   }
 
   function isEmptyComposerScreen() {
-    return isRootHomeRoute() || Boolean(document.querySelector('[data-chat-composer-overlay="true"]'));
+    if (isRootHomeRoute()) return true;
+    return Boolean(document.querySelector('[data-chat-composer-overlay="true"]'))
+      && !document.querySelector('[data-chat-canvas] .messages-timeline-scroll');
   }
 
-  // Android back-button hook: Settings -> overlays/drawers -> SPA history -> home (never abruptly exits a conversation)
+  function syncCollapsedComposerEmptyState() {
+    var surfaces = document.querySelectorAll('[data-chat-composer-mobile-collapsed="true"]');
+    for (var i = 0; i < surfaces.length; i++) {
+      var surf = surfaces[i];
+      var promptEl = surf.querySelector('[data-chat-composer-transition-prompt="true"]');
+      var editorEl = surf.querySelector('.composer-tiptap.ProseMirror');
+      var txt = '';
+      if (editorEl) {
+        txt = (editorEl.textContent || '').trim();
+      } else if (promptEl) {
+        txt = (promptEl.textContent || '').trim();
+      }
+      var isPlaceholder = !txt || txt === 'Ask anything...' || txt === 'Enable a provider in Settings';
+      if (isPlaceholder) {
+        surf.setAttribute('data-t3-empty-composer', '1');
+      } else {
+        surf.removeAttribute('data-t3-empty-composer');
+      }
+    }
+  }
+
+  function navigateToHomeScreen() {
+    // 1. Prefer T3 Code's own router buttons ("New thread" / Home link)
+    var homeCandidates = document.querySelectorAll(
+      'button[aria-label^="New thread" i], button[aria-label*="new chat" i], a[href="/"]'
+    );
+    for (var i = 0; i < homeCandidates.length; i++) {
+      var el = homeCandidates[i];
+      if (!el || !el.isConnected) continue;
+      if (el.closest && el.closest('[data-slot="sidebar"], [data-sidebar="sidebar"]')) continue;
+      var r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        try { el.click(); return true; } catch (_) {}
+      }
+    }
+    // 2. Fallback: look for any visible "New thread" action inside the sidebar/page
+    var anyHome = document.querySelector(
+      'a[href="/"], button[aria-label^="New thread" i], button[aria-label*="new thread" i]'
+    );
+    if (anyHome) {
+      try { anyHome.click(); return true; } catch (_) {}
+    }
+    // 3. Last resort: pushState to root
+    if (window.history && typeof window.history.pushState === 'function') {
+      try {
+        window.history.pushState({}, '', '/');
+        window.dispatchEvent(new PopStateEvent('popstate'));
+        return true;
+      } catch (_) {}
+    }
+    return false;
+  }
+
+  // Android back-button hook: Settings -> overlays/drawers -> sidebar -> SPA history / Home (never trapped in conversation)
   var spaDepth = 0;
   window.__t3HandleBack = function () {
     // 1. Two-level mobile Settings (Detail -> Menu -> Close)
@@ -887,7 +1004,17 @@
       }
     }
 
-    // 2. Dismiss open dialogs, drawers, sheets, or menus before navigating away
+    // 2. If mobile sidebar drawer is open, close it cleanly first
+    if (isSidebarOpen()) {
+      var trig = findSidebarTrigger();
+      if (trig) {
+        try { trig.click(); return true; } catch (_) {}
+      }
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+      return true;
+    }
+
+    // 3. Dismiss open dialogs, drawers, sheets, or menus before navigating away
     var overlay = findOpenOverlay();
     if (overlay) {
       overlay.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
@@ -895,26 +1022,26 @@
       return true;
     }
 
-    // 3. Step back through SPA navigation history tracked via pushState
-    if (spaDepth > 0 && window.history && typeof window.history.back === 'function') {
-      spaDepth = Math.max(0, spaDepth - 1);
-      window.history.back();
-      return true;
+    // 4. Inside a conversation or non-home sub-route: always escape to previous route or Home
+    if (!isEmptyComposerScreen() && !isPairingRoute()) {
+      var routeBefore = getCurrentRoute();
+      if (spaDepth > 0 && window.history && typeof window.history.back === 'function') {
+        spaDepth = Math.max(0, spaDepth - 1);
+        window.history.back();
+        setTimeout(function () {
+          // If history.back bounced to /pair or didn't leave this conversation, jump straight Home
+          if (isPairingRoute() || getCurrentRoute() === routeBefore) {
+            navigateToHomeScreen();
+          }
+        }, 180);
+        return true;
+      }
+      return navigateToHomeScreen();
     }
 
-    // 4. If currently inside a conversation or non-home sub-route, return home instead of exiting
+    // 5. Fallback for any remaining SPA history when not on empty home
     if (!isRootHomeRoute() && !isPairingRoute()) {
-      if (window.history && window.history.length > 1 && typeof window.history.back === 'function') {
-        window.history.back();
-        return true;
-      }
-      if (window.history && typeof window.history.pushState === 'function') {
-        window.history.pushState({}, '', '/');
-        try {
-          window.dispatchEvent(new PopStateEvent('popstate'));
-        } catch (_) {}
-        return true;
-      }
+      return navigateToHomeScreen();
     }
 
     return false;
@@ -937,6 +1064,7 @@
     }
     checkPairingPrompt();
     pinEmptyComposerToBottom();
+    syncCollapsedComposerEmptyState();
     injectProviderInstallButtons();
     revampMobileSettings();
   }

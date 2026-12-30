@@ -46,11 +46,19 @@ public final class AuthUrlMatcher {
                 && path.contains("/auth")) {
             return true;
         }
-        // Multi-agent OAuth / login domains (Claude, Codex, OpenCode, GitHub).
+        // Multi-agent OAuth / login domains (Claude, Codex, OpenCode, Muse, Kiro, Grok Build, GitHub).
         if (host.equals("claude.ai") || host.endsWith(".claude.ai")
+                || host.equals("claude.com") || host.endsWith(".claude.com")
+                || host.equals("platform.claude.com")
                 || host.equals("console.anthropic.com") || host.endsWith(".console.anthropic.com")
                 || host.equals("auth.openai.com") || host.endsWith(".auth.openai.com")
-                || host.equals("chatgpt.com") || host.endsWith(".chatgpt.com")) {
+                || host.equals("chatgpt.com") || host.endsWith(".chatgpt.com")
+                || host.equals("auth.meta.com") || host.endsWith(".auth.meta.com")
+                || host.equals("app.kiro.dev")
+                || host.endsWith(".awsapps.com")
+                || (host.startsWith("oidc.") && host.endsWith(".amazonaws.com"))
+                || host.equals("cursor.com") || host.endsWith(".cursor.com")
+                || host.equals("accounts.x.ai") || host.equals("auth.x.ai")) {
             return true;
         }
         if ((host.equals("github.com") || host.endsWith(".github.com"))

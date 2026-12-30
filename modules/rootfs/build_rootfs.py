@@ -43,7 +43,7 @@ UBUNTU_URLS = [
 ]
 UBUNTU_SHA256 = "a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2"
 
-MANIFEST_SCHEMA = 5
+MANIFEST_SCHEMA = 7
 
 # Non-boot assets deferred to rootfs-extras-arm64-v8a.tar.gz (extracted asynchronously after coreReady).
 _EXTRAS_PREFIXES = (
@@ -299,7 +299,7 @@ def build_rootfs(out_dir: Path) -> dict:
     import build_tawcroot
     tawcroot_built = build_tawcroot.build_tawcroot(CACHE_DIR, jni_arm64 / "libtawcroot.so")
 
-    # 4. Assemble rootfs-arm64-v8a.tar.gz (streaming, zero root needed, materializing hard links)
+    # 4. Assemble rootfs-arm64-v8a.tar.gz (boot-critical) + rootfs-extras-arm64-v8a.tar.gz (async post-boot).
     archive_path = assets_rootfs / "rootfs-arm64-v8a.tar.gz"
     tmp_archive = assets_rootfs / "rootfs-arm64-v8a.tar.gz.part"
     extras_path = assets_rootfs / "rootfs-extras-arm64-v8a.tar.gz"
@@ -366,21 +366,90 @@ def build_rootfs(out_dir: Path) -> dict:
         for d in (
             "opt/t3",
             "usr/local/bin",
+            "usr/local/sbin",
             "etc/ssl/certs",
+            "etc/profile.d",
             "root",
             "root/.t3",
+            "root/.local/bin",
+            "root/.local/share",
+            "root/.local/state",
+            "root/.opencode/bin",
+            "root/.config",
+            "root/.cache",
+            "root/.codex",
+            "root/.l2s",
             "root/workspaces",
             "root/projects",
             "tmp",
             "var/lib/t3code/empty",
             "var/lib/t3code/shm",
         ):
-            _add_dir(out_tar, d, 0o1777 if d == "tmp" else 0o755)
+            mode = 0o1777 if d == "tmp" else (0o700 if d == "root/.l2s" else 0o755)
+            _add_dir(out_tar, d, mode)
 
-        # 4c. Bundled CA certificates
+        # 4c. Bundled CA certificates + OpenSSL cert.pem symlink (used by Rust/Bun/Python/Go CLIs)
         cert_src = PROJECT_ROOT / "modules/core/certs/ca-certificates.crt"
         if cert_src.is_file():
             _add_file_bytes(out_tar, "etc/ssl/certs/ca-certificates.crt", cert_src.read_bytes(), 0o644)
+        cert_pem = tarfile.TarInfo(name="etc/ssl/cert.pem")
+        cert_pem.type = tarfile.SYMTYPE
+        cert_pem.linkname = "certs/ca-certificates.crt"
+        cert_pem.mode = 0o777
+        cert_pem.uid = 0
+        cert_pem.gid = 0
+        cert_pem.uname = "root"
+        cert_pem.gname = "root"
+        cert_pem.mtime = 1767225600
+        out_tar.addfile(cert_pem)
+
+        # 4c-2. Default npm config, Codex file credential store, and login-shell defaults
+        _add_file_bytes(
+            out_tar,
+            "etc/npmrc",
+            (
+                "prefix=/usr/local\n"
+                "package-import-method=copy\n"
+                "include=optional\n"
+                "update-notifier=false\n"
+                "fund=false\n"
+                "audit=false\n"
+            ).encode("utf-8"),
+            0o644,
+        )
+        _add_file_bytes(
+            out_tar,
+            "root/.codex/config.toml",
+            b'cli_auth_credentials_store = "file"\n',
+            0o600,
+        )
+        _add_file_bytes(
+            out_tar,
+            "etc/profile.d/t3-android.sh",
+            (
+                "export PATH=/usr/local/sbin:/usr/local/bin:/root/.local/bin:/root/.opencode/bin:/opt/t3:/usr/sbin:/usr/bin:/sbin:/bin\n"
+                "export HOME=\"${HOME:-/root}\"\n"
+                "export LOGNAME=\"${LOGNAME:-root}\"\n"
+                "export LANG=\"${LANG:-C.UTF-8}\"\n"
+                "export TERM=\"${TERM:-xterm-256color}\"\n"
+                "export TMPDIR=\"${TMPDIR:-/tmp}\"\n"
+                "export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt\n"
+                "export CURL_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt\n"
+                "export REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt\n"
+                "export NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt\n"
+                "export XDG_DATA_DIRS=\"${XDG_DATA_DIRS:-/usr/local/share:/usr/share:/system}\"\n"
+                "export XDG_CONFIG_HOME=\"${XDG_CONFIG_HOME:-/root/.config}\"\n"
+                "export XDG_DATA_HOME=\"${XDG_DATA_HOME:-/root/.local/share}\"\n"
+                "export XDG_CACHE_HOME=\"${XDG_CACHE_HOME:-/root/.cache}\"\n"
+                "export XDG_STATE_HOME=\"${XDG_STATE_HOME:-/root/.local/state}\"\n"
+                "export IS_SANDBOX=1\n"
+                "export UV_USE_IO_URING=0\n"
+                "export DISABLE_AUTOUPDATER=1\n"
+                "export MUSE_NO_AUTO_UPDATE=1\n"
+                "export npm_config_package_import_method=copy\n"
+            ).encode("utf-8"),
+            0o644,
+        )
 
         # 4d. Per-family DNS preload for PRoot/tawcroot
         _add_file_bytes(out_tar, "opt/t3/dns.mjs", (HERE / "dns.mjs").read_bytes(), 0o644)
@@ -394,6 +463,12 @@ def build_rootfs(out_dir: Path) -> dict:
             out_tar,
             "usr/local/bin/t3-install-provider",
             (HERE / "t3-install-provider.mjs").read_bytes(),
+            0o755,
+        )
+        _add_file_bytes(
+            out_tar,
+            "usr/local/bin/curl",
+            (HERE / "curl-shim.mjs").read_bytes(),
             0o755,
         )
 
@@ -423,8 +498,8 @@ def build_rootfs(out_dir: Path) -> dict:
                     ti.mode = 0o777
                     dst_tar.addfile(ti)
 
-        # 4g. Standalone Node.js LTS ARM64 (bin/node, npm, npx) into /usr/local/
-        # Required on PATH by T3 Code's Antigravity ACP runtime installer & MCP stdio servers.
+        # 4g. Standalone Node.js LTS ARM64 (bin/node, npm, npx) into /usr/local/ (deferred to extras).
+        # Required on PATH by T3 Code's Antigravity ACP runtime installer & provider installer, not at initial UI boot.
         node_count = 0
         with tarfile.open(node_txz, "r:xz") as node_tar:
             for member in node_tar.getmembers():

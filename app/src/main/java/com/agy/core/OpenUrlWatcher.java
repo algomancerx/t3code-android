@@ -52,7 +52,9 @@ public final class OpenUrlWatcher {
 
     public void start() {
         try {
-            IntentFilter filter = new IntentFilter("com.agy.ACTION_OPEN_URL");
+            IntentFilter filter = new IntentFilter();
+            filter.addAction("dev.t3code.android.ACTION_OPEN_URL");
+            filter.addAction("com.agy.ACTION_OPEN_URL");
             // The /system/bin/am shim is launched by the app-owned core process.
             // Keep delivery inside this signed app UID; external apps cannot spoof it.
             String senderPermission = "dev.t3code.android.permission.INTERNAL_BROADCAST";
@@ -91,9 +93,18 @@ public final class OpenUrlWatcher {
         // Fallback: detect OAuth or login URLs emitted by CLIs / openBrowser
         if (line.contains("accounts.google.com")
                 || line.contains("claude.ai")
+                || line.contains("claude.com")
+                || line.contains("platform.claude.com")
                 || line.contains("console.anthropic.com")
                 || line.contains("auth.openai.com")
                 || line.contains("chatgpt.com")
+                || line.contains("auth.meta.com")
+                || line.contains("app.kiro.dev")
+                || line.contains("awsapps.com")
+                || line.contains("amazonaws.com")
+                || line.contains("cursor.com")
+                || line.contains("accounts.x.ai")
+                || line.contains("auth.x.ai")
                 || line.contains("github.com/login")
                 || (line.contains("/auth/callback") && line.contains("http"))) {
             Matcher m = URL_PATTERN.matcher(line);
@@ -110,9 +121,18 @@ public final class OpenUrlWatcher {
                             || candidate.contains("/auth/callback")
                             || candidate.contains("antigravity.google/auth")
                             || candidate.contains("claude.ai")
+                            || candidate.contains("claude.com")
+                            || candidate.contains("platform.claude.com")
                             || candidate.contains("console.anthropic.com")
                             || candidate.contains("auth.openai.com")
                             || candidate.contains("chatgpt.com")
+                            || candidate.contains("auth.meta.com")
+                            || candidate.contains("app.kiro.dev")
+                            || candidate.contains("awsapps.com")
+                            || (candidate.contains("oidc.") && candidate.contains("amazonaws.com"))
+                            || candidate.contains("cursor.com")
+                            || candidate.contains("accounts.x.ai")
+                            || candidate.contains("auth.x.ai")
                             || candidate.contains("github.com/login")) {
                         Log.i(TAG, "stream regex detected auth URL: "
                                 + SensitiveDataRedactor.safeUrl(candidate));

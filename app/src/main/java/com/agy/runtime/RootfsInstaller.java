@@ -112,16 +112,52 @@ public final class RootfsInstaller {
         ensureRuntimeDirs(ctx, rootfsDir);
     }
 
+    private static void cleanupStaleOldRootfsAsync(final Context ctx, File rootfsDir) {
+        File parent = rootfsDir.getParentFile();
+        if (parent == null) {
+            return;
+        }
+        final String prefix = rootfsDir.getName() + ".old.";
+        final File[] stale = parent.listFiles((dir, name) -> name.startsWith(prefix));
+        if (stale == null || stale.length == 0) {
+            return;
+        }
+        Thread cleanup = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                for (File oldDir : stale) {
+                    try {
+                        wipeSafe(ctx, oldDir);
+                    } catch (IOException e) {
+                        Log.w(TAG, "stale rootfs cleanup failed for " + oldDir + ": " + e.getMessage());
+                    }
+                }
+            }
+        }, "RootfsStaleCleanup");
+        cleanup.setDaemon(true);
+        cleanup.setPriority(Thread.MIN_PRIORITY);
+        cleanup.start();
+    }
+
     private static void ensureRuntimeDirs(Context ctx, File rootfsDir) {
         File files = ctx.getFilesDir();
         String[] rootfsRel = {
-                "tmp", "root", "root/.t3", "root/workspaces", "root/projects",
-                "etc", "var/lib/dbus", "var/lib/t3code/empty", "var/lib/t3code/shm"
+                "tmp", "root", "root/.t3", "root/.local/bin", "root/.local/share",
+                "root/.local/state", "root/.opencode/bin", "root/.config", "root/.cache",
+                "root/.codex", "root/.l2s", "root/workspaces", "root/projects",
+                "etc", "etc/ssl/certs", "var/lib/dbus", "var/lib/t3code/empty", "var/lib/t3code/shm"
         };
         for (String rel : rootfsRel) {
             File d = new File(rootfsDir, rel);
             if (!d.isDirectory()) {
                 d.mkdirs();
+            }
+        }
+        File l2s = new File(rootfsDir, "root/.l2s");
+        if (l2s.isDirectory()) {
+            try {
+                Os.chmod(l2s.getAbsolutePath(), 0700);
+            } catch (Throwable ignored) {
             }
         }
         String[] hostRel = {"t3-home", "workspaces", "projects"};
@@ -132,6 +168,45 @@ public final class RootfsInstaller {
             }
         }
         ensureMachineId(files, rootfsDir);
+        ensureProviderDefaults(rootfsDir);
+    }
+
+    private static void ensureProviderDefaults(File rootfsDir) {
+        try {
+            File certPem = new File(rootfsDir, "etc/ssl/cert.pem");
+            if (!certPem.exists() && !TextFileDetector.isSymlink(certPem)) {
+                Os.symlink("certs/ca-certificates.crt", certPem.getAbsolutePath());
+            }
+        } catch (Throwable e) {
+            Log.w(TAG, "cannot ensure /etc/ssl/cert.pem symlink: " + e.getMessage());
+        }
+        try {
+            File npmrc = new File(rootfsDir, "etc/npmrc");
+            if (!npmrc.isFile()) {
+                AtomicFileWriter.writeText(npmrc,
+                        "prefix=/usr/local\n"
+                                + "package-import-method=copy\n"
+                                + "include=optional\n"
+                                + "update-notifier=false\n"
+                                + "fund=false\n"
+                                + "audit=false\n");
+            }
+        } catch (Throwable e) {
+            Log.w(TAG, "cannot write /etc/npmrc: " + e.getMessage());
+        }
+        try {
+            // Avoid D-Bus/gnome-keyring failures when Codex saves or reads credentials in PRoot/tawcroot.
+            File codexConfig = new File(rootfsDir, "root/.codex/config.toml");
+            if (!codexConfig.isFile()) {
+                AtomicFileWriter.writeText(codexConfig, "cli_auth_credentials_store = \"file\"\n");
+                try {
+                    Os.chmod(codexConfig.getAbsolutePath(), 0600);
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable e) {
+            Log.w(TAG, "cannot seed ~/.codex/config.toml: " + e.getMessage());
+        }
     }
 
     private static void ensureMachineId(File filesDir, File rootfsDir) {

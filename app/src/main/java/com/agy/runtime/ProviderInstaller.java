@@ -5,6 +5,7 @@ import android.util.Log;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.File;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
@@ -12,8 +13,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 /**
- * Runs on-demand provider CLI installs ({@code codex}, {@code claude}, {@code gemini},
- * {@code opencode}, {@code pi}, or an npm package spec) inside the Ubuntu PRoot rootfs
+ * Runs on-demand provider CLI installs ({@code codex}, {@code claude}, {@code opencode},
+ * {@code opencode2}, {@code muse}, {@code pi}, {@code kiro}, {@code fx}, {@code gemini},
+ * {@code agy}, or an npm package spec) inside the Ubuntu PRoot/tawcroot rootfs
  * via {@code /usr/local/bin/t3-install-provider}.
  */
 public final class ProviderInstaller {
@@ -59,25 +61,41 @@ public final class ProviderInstaller {
                 Process proc = null;
                 try {
                     RootfsInstaller.ensureExtrasInstalled(rm);
+                    boolean useTawc = RootfsLauncher.shouldUseTawcroot(rm.appContext(), rm.getRootfsDir());
                     String[] cmd = RootfsLauncher.buildGuestCommand(
                             rm,
+                            useTawc,
                             "/usr/local/bin/node",
                             "/usr/local/bin/t3-install-provider",
                             providerId
                     );
                     ProcessBuilder pb = new ProcessBuilder(cmd);
+                    if (useTawc) {
+                        File guestRoot = new File(rm.getRootfsDir(), "root");
+                        if (guestRoot.isDirectory()) {
+                            pb.directory(guestRoot);
+                        }
+                    }
                     pb.redirectErrorStream(true);
-                    RootfsLauncher.applyHostEnvironment(rm, pb);
+                    RootfsLauncher.applyHostEnvironment(rm, pb, useTawc);
                     proc = pb.start();
 
+                    String lastErrorLine = "";
                     try (BufferedReader reader = new BufferedReader(
                             new InputStreamReader(proc.getInputStream(), StandardCharsets.UTF_8))) {
                         String line;
                         while ((line = reader.readLine()) != null) {
                             String trimmed = line.trim();
                             if (!trimmed.isEmpty()) {
-                                job.lastLine = trimmed.length() > 180 ? trimmed.substring(0, 180) : trimmed;
-                                Log.i(TAG, "[" + key + "] " + job.lastLine);
+                                String clipped = trimmed.length() > 180 ? trimmed.substring(0, 180) : trimmed;
+                                job.lastLine = clipped;
+                                if (trimmed.startsWith("[t3-install]")
+                                        || trimmed.contains("ERR!")
+                                        || trimmed.contains("Error:")
+                                        || trimmed.contains("failed")) {
+                                    lastErrorLine = clipped;
+                                }
+                                Log.i(TAG, "[" + key + "] " + clipped);
                             }
                         }
                     }
@@ -91,7 +109,9 @@ public final class ProviderInstaller {
                         }
                     } else {
                         job.state = "error";
-                        if (job.lastLine.isEmpty()) {
+                        if (!lastErrorLine.isEmpty()) {
+                            job.lastLine = lastErrorLine;
+                        } else if (job.lastLine.isEmpty()) {
                             job.lastLine = "Install exited with code " + code;
                         }
                     }
