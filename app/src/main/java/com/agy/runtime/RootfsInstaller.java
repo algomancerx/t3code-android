@@ -55,7 +55,8 @@ public final class RootfsInstaller {
                 }
                 int count;
                 try (InputStream raw = ctx.getAssets().open(RuntimePaths.ROOTFS_ARCHIVE_ASSET)) {
-                    count = RootfsTarExtractor.untarGz(raw, stagingDir);
+                    // stagingDir was just wiped empty above, so skip per-entry lstat/removeConflictingLeaf.
+                    count = RootfsTarExtractor.untarGz(raw, stagingDir, true);
                 }
                 Log.i(TAG, "extracted " + count + " rootfs entries into " + stagingDir);
 
@@ -86,10 +87,7 @@ public final class RootfsInstaller {
                 RootfsLauncher.clearTawcrootFailed(stagingDir);
                 AtomicFileWriter.writeText(new File(stagingDir, RuntimePaths.ROOTFS_MARKER), expectedHash + "\n");
 
-                wipeSafe(ctx, rootfsDir);
-                if (!stagingDir.renameTo(rootfsDir)) {
-                    throw new IOException("cannot swap staging rootfs " + stagingDir + " -> " + rootfsDir);
-                }
+                swapRootfsAsyncCleanup(ctx, stagingDir, rootfsDir);
             } catch (IOException e) {
                 throw new IllegalStateException(
                         "cannot unpack " + RuntimePaths.ROOTFS_ARCHIVE_ASSET
@@ -99,6 +97,7 @@ public final class RootfsInstaller {
             Log.i(TAG, "Ubuntu rootfs up to date (manifest hash matched); skipping extract");
         }
 
+        cleanupStaleOldRootfsAsync(ctx, rootfsDir);
         ensureRuntimeDirs(ctx, rootfsDir);
     }
 
@@ -177,6 +176,68 @@ public final class RootfsInstaller {
             Log.w(TAG, "cannot hash rootfs manifest: " + e.getMessage());
             return "";
         }
+    }
+
+    private static void swapRootfsAsyncCleanup(final Context ctx, File stagingDir, File rootfsDir)
+            throws IOException {
+        File oldRootfs = null;
+        if (rootfsDir.exists() || TextFileDetector.isSymlink(rootfsDir)) {
+            oldRootfs = new File(rootfsDir.getParentFile(),
+                    rootfsDir.getName() + ".old." + System.currentTimeMillis());
+            if (!rootfsDir.renameTo(oldRootfs)) {
+                wipeSafe(ctx, rootfsDir);
+                oldRootfs = null;
+            }
+        }
+        if (!stagingDir.renameTo(rootfsDir)) {
+            if (oldRootfs != null && !rootfsDir.exists()) {
+                oldRootfs.renameTo(rootfsDir);
+            }
+            throw new IOException("cannot swap staging rootfs " + stagingDir + " -> " + rootfsDir);
+        }
+        if (oldRootfs != null) {
+            final File toDelete = oldRootfs;
+            Thread cleanup = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        wipeSafe(ctx, toDelete);
+                    } catch (IOException e) {
+                        Log.w(TAG, "background cleanup of old rootfs failed: " + e.getMessage());
+                    }
+                }
+            }, "RootfsOldCleanup");
+            cleanup.setDaemon(true);
+            cleanup.setPriority(Thread.MIN_PRIORITY);
+            cleanup.start();
+        }
+    }
+
+    private static void cleanupStaleOldRootfsAsync(final Context ctx, File rootfsDir) {
+        File parent = rootfsDir.getParentFile();
+        if (parent == null) {
+            return;
+        }
+        final String prefix = rootfsDir.getName() + ".old.";
+        final File[] stale = parent.listFiles((dir, name) -> name.startsWith(prefix));
+        if (stale == null || stale.length == 0) {
+            return;
+        }
+        Thread cleanup = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                for (File oldDir : stale) {
+                    try {
+                        wipeSafe(ctx, oldDir);
+                    } catch (IOException e) {
+                        Log.w(TAG, "stale rootfs cleanup failed for " + oldDir + ": " + e.getMessage());
+                    }
+                }
+            }
+        }, "RootfsStaleCleanup");
+        cleanup.setDaemon(true);
+        cleanup.setPriority(Thread.MIN_PRIORITY);
+        cleanup.start();
     }
 
     private static void wipeSafe(Context ctx, File dir) throws IOException {

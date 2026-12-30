@@ -35,17 +35,26 @@ import java.util.zip.GZIPInputStream;
 public final class RootfsTarExtractor {
 
     private static final String TAG = "RootfsTarExtractor";
+    private static final int IO_BUFFER_BYTES = 256 * 1024;
 
     private RootfsTarExtractor() {
     }
 
     public static int untarGz(InputStream raw, File dest) throws IOException {
-        try (InputStream in = new GZIPInputStream(new BufferedInputStream(raw, 1 << 16), 1 << 16)) {
-            return untar(in, dest);
+        return untarGz(raw, dest, false);
+    }
+
+    public static int untarGz(InputStream raw, File dest, boolean freshDest) throws IOException {
+        try (InputStream in = new GZIPInputStream(new BufferedInputStream(raw, IO_BUFFER_BYTES), IO_BUFFER_BYTES)) {
+            return untar(in, dest, freshDest);
         }
     }
 
     public static int untar(InputStream in, File dest) throws IOException {
+        return untar(in, dest, false);
+    }
+
+    public static int untar(InputStream in, File dest, boolean freshDest) throws IOException {
         byte[] header = new byte[512];
         String gnuLongName = null;
         String gnuLongLink = null;
@@ -125,14 +134,14 @@ public final class RootfsTarExtractor {
 
             if (type == '5') {
                 skipEntry(in, size);
-                removeConflictingLeaf(out, true);
+                if (!freshDest) removeConflictingLeaf(out, true);
                 if (!out.isDirectory() && !out.mkdirs() && !out.isDirectory()) {
                     throw new IOException("cannot create dir " + out);
                 }
                 FileModeUtil.applyMode(out, mode == 0 ? 0755 : mode);
                 extracted++;
             } else if (type == '0') {
-                removeConflictingLeaf(out, false);
+                if (!freshDest) removeConflictingLeaf(out, false);
                 writeFile(in, out, size, dest);
                 FileModeUtil.applyMode(out, mode == 0 ? 0644 : mode);
                 extracted++;
@@ -141,7 +150,7 @@ public final class RootfsTarExtractor {
                 if (link == null || link.isEmpty() || link.indexOf('\0') >= 0) {
                     throw new IOException("invalid symlink target at " + name);
                 }
-                removeConflictingLeaf(out, false);
+                if (!freshDest) removeConflictingLeaf(out, false);
                 try {
                     Os.symlink(link, out.getAbsolutePath());
                 } catch (ErrnoException e) {
@@ -160,7 +169,7 @@ public final class RootfsTarExtractor {
                     Log.w(TAG, "skipping unresolved hardlink " + name + " -> " + normTarget);
                     continue;
                 }
-                removeConflictingLeaf(out, false);
+                if (!freshDest) removeConflictingLeaf(out, false);
                 copyFile(targetFile, out);
                 FileModeUtil.applyMode(out, mode == 0 ? 0644 : mode);
                 extracted++;
@@ -290,7 +299,7 @@ public final class RootfsTarExtractor {
         if (size < 0) {
             throw new IOException("negative tar entry size: " + size);
         }
-        byte[] buffer = new byte[64 * 1024];
+        byte[] buffer = new byte[IO_BUFFER_BYTES];
         long remaining = size;
         while (remaining > 0) {
             int read = in.read(buffer, 0, (int) Math.min(buffer.length, remaining));
