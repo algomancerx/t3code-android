@@ -45,6 +45,10 @@ const MUSE_USER_AGENT = 'muse-code/launcher-4';
 const FX_CDN_BASE = 'https://releases.fx.sh';
 const KIRO_ZIP_URL =
   'https://desktop-release.q.us-east-1.amazonaws.com/latest/kirocli-aarch64-linux.zip';
+const OPENCODE_RELEASE_API =
+  'https://api.github.com/repos/anomalyco/opencode/releases/latest';
+const OPENCODE_RELEASE_FALLBACK =
+  'https://github.com/anomalyco/opencode/releases/latest/download/opencode-linux-arm64.tar.gz';
 
 const REGISTRIES = [
   'https://registry.npmjs.org/',
@@ -479,17 +483,83 @@ async function installKiro() {
   }
 }
 
+async function installOpenCode() {
+  checkFreeSpace(PREFIX, 550 * MB, 'OpenCode CLI');
+  let tarballUrl = OPENCODE_RELEASE_FALLBACK;
+  let versionLabel = 'latest';
+  try {
+    console.log('[t3-install] Fetching latest OpenCode linux-arm64 release...');
+    const metaRes = await fetch(OPENCODE_RELEASE_API, {
+      headers: { 'User-Agent': 't3-android-installer/1.0', Accept: 'application/vnd.github+json' },
+    });
+    if (metaRes.ok) {
+      const meta = await metaRes.json();
+      if (meta && typeof meta.tag_name === 'string') {
+        versionLabel = meta.tag_name;
+      }
+      const asset = Array.isArray(meta?.assets)
+        ? meta.assets.find(
+            (a) =>
+              a &&
+              a.name === 'opencode-linux-arm64.tar.gz' &&
+              typeof a.browser_download_url === 'string'
+          )
+        : null;
+      if (asset) {
+        tarballUrl = asset.browser_download_url;
+      }
+    }
+  } catch (err) {
+    console.log(
+      `[t3-install] GitHub API lookup failed (${err?.message || err}); using direct latest download URL.`
+    );
+  }
+
+  const dir = mkdtempSync(join(tmpdir(), 't3-opencode-install-'));
+  try {
+    const tgzPath = join(dir, 'opencode.tar.gz');
+    await downloadToFile(tarballUrl, tgzPath, {
+      headers: { 'User-Agent': 't3-android-installer/1.0' },
+      label: `OpenCode ${versionLabel} (linux-arm64)`,
+    });
+    console.log('[t3-install] Extracting opencode...');
+    const ext = await runCmd('/usr/bin/tar', ['-xzf', 'opencode.tar.gz'], { cwd: dir });
+    if (ext.code !== 0) {
+      console.error(`[t3-install] tar extraction failed (exit ${ext.code})`);
+      process.exit(ext.code || 1);
+    }
+    const extracted = join(dir, 'opencode');
+    if (!existsSync(extracted)) {
+      console.error('[t3-install] Extracted archive did not contain opencode binary.');
+      process.exit(1);
+    }
+    const target = installBinaryAtomic(extracted, 'opencode');
+    const check = verifyBinary(target, ['--version']);
+    if (!check.ok) {
+      console.error(`[t3-install] Installed opencode failed verification: ${check.detail}`);
+      process.exit(1);
+    }
+    console.log(`[t3-install] Ready: ${target} (${check.detail})`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 async function main() {
   const raw = (process.argv[2] || '').trim();
   if (!raw || !/^[a-zA-Z0-9@/_.-]{1,80}$/.test(raw)) {
     console.error(
-      'Usage: t3-install-provider <codex|claude|opencode|opencode2|muse|pi|kiro|fx|gemini|agy|npm-pkg>'
+      'Usage: t3-install-provider <codex|claude|opencode|opencode2|opencode-npm|muse|pi|kiro|fx|gemini|agy|npm-pkg>'
     );
     process.exit(2);
   }
   const key = raw.toLowerCase();
   if (key === 'agy' || key === 'antigravity') {
     await installAgy();
+    return;
+  }
+  if (key === 'opencode' || key === 'opencode2') {
+    await installOpenCode();
     return;
   }
   if (key === 'muse' || key === 'muse-code') {
@@ -505,7 +575,8 @@ async function main() {
     return;
   }
 
-  const normalizedKey = key === 'claudeagent' ? 'claude' : key;
+  const normalizedKey =
+    key === 'claudeagent' ? 'claude' : key === 'opencode-npm' ? 'opencode' : key;
   const spec = PROVIDERS[normalizedKey] || { packages: [raw], binary: null };
   if (!existsSync(NPM_CLI)) {
     console.error(`[t3-install] npm CLI missing at ${NPM_CLI}`);

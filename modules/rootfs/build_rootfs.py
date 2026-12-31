@@ -43,7 +43,7 @@ UBUNTU_URLS = [
 ]
 UBUNTU_SHA256 = "a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2"
 
-MANIFEST_SCHEMA = 7
+MANIFEST_SCHEMA = 8
 
 # Non-boot assets deferred to rootfs-extras-arm64-v8a.tar.gz (extracted asynchronously after coreReady).
 _EXTRAS_PREFIXES = (

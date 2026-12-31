@@ -430,7 +430,7 @@
   // Uses quote-agnostic regexes because T3 Code renders CLI names in backticks (`codex`, `claude`, `opencode`, `muse`, ...)
   // and emits "is not installed or not on PATH", "was not found", "Could not start", and "Install and manage <Provider>."
   function makeProviderStatusRe(namePattern) {
-    var phrase = '(?:could not start|was not found|not found|is not installed|not installed|not on path|failed to start|failed to execute|failed to run)';
+    var phrase = '(?:could not start|was not found|not found|is not installed|not installed|not on path|failed to start|failed to execute|failed to run|cannot find the cli|installer finished)';
     return new RegExp(
       phrase + '[^\\n]{0,100}\\b(?:' + namePattern + ')\\b|\\b(?:' + namePattern + ')\\b[^\\n]{0,100}' + phrase,
       'i'
@@ -617,10 +617,11 @@
   function injectProviderInstallButtons() {
     if (!bridge || typeof bridge.installProvider !== 'function') return;
 
-    // Gate: bail out immediately when not on a Settings/Setup route and no Settings shell/dialog/header exists
+    // Gate: skip only when actively in a chat view with no Settings/Setup shell, dialog, or header
     var existing = document.querySelectorAll('[data-t3-install-provider]');
     var scope = document.querySelector('[data-t3-settings-shell="1"], [role="dialog"], [aria-modal="true"]');
-    var hasSettingsContext = isSettingsOrSetupRoute() || Boolean(scope) || Boolean(findSettingsHeader());
+    var hasChatCanvas = Boolean(document.querySelector('[data-chat-canvas]'));
+    var hasSettingsContext = isSettingsOrSetupRoute() || Boolean(scope) || Boolean(findSettingsHeader()) || !hasChatCanvas;
     if (!hasSettingsContext && existing.length === 0) return;
 
     // Prune any orphaned widget whose container no longer indicates a missing CLI
@@ -680,7 +681,9 @@
         lower.indexOf('could not start') !== -1 ||
         lower.indexOf('failed to start') !== -1 ||
         lower.indexOf('failed to execute') !== -1 ||
-        lower.indexOf('failed to run') !== -1;
+        lower.indexOf('failed to run') !== -1 ||
+        lower.indexOf('cannot find the cli') !== -1 ||
+        lower.indexOf('installer finished') !== -1;
       if (!hasRuntimeHint && !hasStatusHint) continue;
 
       if (el.closest && el.closest('[data-t3-install-provider], button')) continue;
