@@ -383,33 +383,6 @@ public final class RootfsInstaller {
         }
     }
 
-    private static void cleanupStaleOldRootfsAsync(final Context ctx, File rootfsDir) {
-        File parent = rootfsDir.getParentFile();
-        if (parent == null) {
-            return;
-        }
-        final String prefix = rootfsDir.getName() + ".old.";
-        final File[] stale = parent.listFiles((dir, name) -> name.startsWith(prefix));
-        if (stale == null || stale.length == 0) {
-            return;
-        }
-        Thread cleanup = new Thread(new Runnable() {
-            @Override
-            public void run() {
-                for (File oldDir : stale) {
-                    try {
-                        wipeSafe(ctx, oldDir);
-                    } catch (IOException e) {
-                        Log.w(TAG, "stale rootfs cleanup failed for " + oldDir + ": " + e.getMessage());
-                    }
-                }
-            }
-        }, "RootfsStaleCleanup");
-        cleanup.setDaemon(true);
-        cleanup.setPriority(Thread.MIN_PRIORITY);
-        cleanup.start();
-    }
-
     private static void wipeSafe(Context ctx, File dir) throws IOException {
         File files = ctx.getFilesDir();
         String filesPath = files.getCanonicalPath();
