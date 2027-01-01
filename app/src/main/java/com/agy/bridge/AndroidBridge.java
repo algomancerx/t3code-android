@@ -1,6 +1,7 @@
 package com.agy.bridge;
 
 import android.content.Context;
+import android.util.Log;
 import android.webkit.JavascriptInterface;
 
 import com.agy.core.CoreRuntimeState;
@@ -26,11 +27,11 @@ import java.security.SecureRandom;
  */
 public final class AndroidBridge {
 
-    private static final String REMOTE_PORTAL_URL = "https://antigravity.google.com";
+    private static final String TAG = "AndroidBridge";
 
     private final Context appContext;
     private final RuntimeManager runtime;
-    private final UiBridge ui = new UiBridge();
+    private final ThemeManager theme;
     private final ThemeBridge themeBridge;
     private final EngineBridge engine;
     private final EngineConfigJson config;
@@ -41,6 +42,7 @@ public final class AndroidBridge {
                          ShizukuBridge shizuku, ThemeManager theme) {
         this.appContext = context.getApplicationContext();
         this.runtime = runtime;
+        this.theme = theme;
         this.themeBridge = new ThemeBridge(theme);
         this.engine = new EngineBridge(runtime);
         this.config = new EngineConfigJson(this.appContext, runtime, engine, shizuku, themeBridge);
@@ -49,22 +51,23 @@ public final class AndroidBridge {
     /** Host activity, used to dismiss the native splash once the UI has painted. */
     public void setActivity(MainActivity activity) {
         this.activityRef = activity != null ? new WeakReference<MainActivity>(activity) : null;
-        ui.setActivity(activity);
     }
 
     @JavascriptInterface
     public void onUiReady(String token) {
-        if (matchesNativeBridgeToken(token)) {
-            ui.onUiReady();
-            final MainActivity act = activityRef != null ? activityRef.get() : MainActivity.activeActivity;
-            if (act != null) {
-                act.runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        act.onWebUiReady();
-                    }
-                });
-            }
+        if (!matchesNativeBridgeToken(token)) {
+            return;
+        }
+        Log.i(TAG, "onUiReady() received from JavaScript; posting dismissSplash");
+        final MainActivity act = activityRef != null ? activityRef.get() : MainActivity.activeActivity;
+        if (act != null) {
+            act.runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    act.dismissSplash();
+                    act.onWebUiReady();
+                }
+            });
         }
     }
 
@@ -82,13 +85,6 @@ public final class AndroidBridge {
     }
 
     @JavascriptInterface
-    public void onUiError(String token, final String errorMessage) {
-        if (matchesNativeBridgeToken(token)) {
-            ui.onUiError(errorMessage);
-        }
-    }
-
-    @JavascriptInterface
     public String getPairingUrl(String token) {
         if (!matchesNativeBridgeToken(token)) {
             return "";
@@ -99,12 +95,12 @@ public final class AndroidBridge {
 
     @JavascriptInterface
     public boolean setTheme(String mode) {
-        return themeBridge.setTheme(mode);
+        return theme != null && theme.setTheme(mode);
     }
 
     @JavascriptInterface
     public boolean setThemeByUser(final String mode) {
-        return themeBridge.setThemeByUser(mode);
+        return theme != null && theme.setThemeByUser(mode);
     }
 
     @JavascriptInterface
@@ -127,14 +123,31 @@ public final class AndroidBridge {
         return themeBridge.getTheme();
     }
 
+    /** Returns the live Android OS night-mode state, ignoring any forced in-app theme override. */
     @JavascriptInterface
-    public boolean isDesktopMode() {
-        return ui.isDesktopMode();
+    public boolean isSystemDark() {
+        final MainActivity act = activityRef != null ? activityRef.get() : MainActivity.activeActivity;
+        Context ctx = act != null ? act : appContext;
+        return com.agy.theme.ThemeResolver.isDark(com.agy.theme.ThemeColors.MODE_SYSTEM, ctx);
     }
 
     @JavascriptInterface
-    public void setDesktopMode(boolean enabled) {
-        ui.setDesktopMode(enabled);
+    public boolean isDesktopMode() {
+        final MainActivity act = activityRef != null ? activityRef.get() : MainActivity.activeActivity;
+        return act != null && act.isDesktopMode();
+    }
+
+    @JavascriptInterface
+    public void setDesktopMode(final boolean enabled) {
+        final MainActivity act = activityRef != null ? activityRef.get() : MainActivity.activeActivity;
+        if (act != null) {
+            act.runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    act.setDesktopMode(enabled);
+                }
+            });
+        }
     }
 
     @JavascriptInterface
@@ -212,30 +225,6 @@ public final class AndroidBridge {
             }
         });
         return true;
-    }
-
-    /**
-     * Opens the official Antigravity Remote Control portal (https://antigravity.google.com)
-     * in an in-app Chrome Custom Tab (with system browser fallback) so the user can drive
-     * their PC desktop/CLI sessions and Remote Agents using their existing Google session
-     * while keeping AndroidBridge strictly isolated to TrustedCoreOrigin.
-     */
-    @JavascriptInterface
-    public boolean openRemotePortal(String token) {
-        if (!matchesNativeBridgeToken(token)) {
-            return false;
-        }
-        final MainActivity act = activityRef != null ? activityRef.get() : MainActivity.activeActivity;
-        if (act != null) {
-            act.runOnUiThread(new Runnable() {
-                @Override
-                public void run() {
-                    act.openRemotePortal(REMOTE_PORTAL_URL);
-                }
-            });
-            return true;
-        }
-        return new com.agy.oauth.CustomTabLauncher().openInBrowser(appContext, REMOTE_PORTAL_URL);
     }
 
     @JavascriptInterface
@@ -335,10 +324,6 @@ public final class AndroidBridge {
     }
 
     // Native-only helpers used while preparing the trusted app document.
-    public boolean isEngineReady() {
-        return engine.isReady();
-    }
-
     public int getEnginePort() {
         return engine.getPort();
     }

@@ -1593,6 +1593,77 @@
     updateScrollBottomBtn();
   }
 
+  // Polyfill prefers-color-scheme matchMedia from Android OS night mode (targetSdk 28 WebView reports light)
+  var systemDarkListeners = [];
+  var origMatchMedia = typeof window.matchMedia === 'function' ? window.matchMedia.bind(window) : null;
+
+  function getAndroidSystemDark() {
+    if (bridge && typeof bridge.isSystemDark === 'function') {
+      try {
+        var live = Boolean(bridge.isSystemDark());
+        window.__AG_SYSTEM_DARK__ = live;
+        return live;
+      } catch (_) {}
+    }
+    if (typeof window.__AG_SYSTEM_DARK__ === 'boolean') return window.__AG_SYSTEM_DARK__;
+    if (origMatchMedia) {
+      try { return Boolean(origMatchMedia('(prefers-color-scheme: dark)').matches); } catch (_) {}
+    }
+    return false;
+  }
+
+  function makeColorSchemeMql(query, wantsDark) {
+    var listeners = [];
+    var mql = {
+      media: query,
+      get matches() {
+        var sysDark = getAndroidSystemDark();
+        return wantsDark ? sysDark : !sysDark;
+      },
+      onchange: null,
+      addListener: function (cb) { if (typeof cb === 'function') listeners.push(cb); },
+      removeListener: function (cb) { listeners = listeners.filter(function (fn) { return fn !== cb; }); },
+      addEventListener: function (type, cb) { if (type === 'change' && typeof cb === 'function') listeners.push(cb); },
+      removeEventListener: function (type, cb) { if (type === 'change') listeners = listeners.filter(function (fn) { return fn !== cb; }); },
+      dispatchEvent: function () { return true; }
+    };
+    systemDarkListeners.push({
+      wantsDark: wantsDark,
+      mql: mql,
+      notify: function (sysDark) {
+        var ev = { matches: wantsDark ? sysDark : !sysDark, media: query };
+        if (typeof mql.onchange === 'function') {
+          try { mql.onchange(ev); } catch (_) {}
+        }
+        for (var i = 0; i < listeners.length; i++) {
+          try { listeners[i](ev); } catch (_) {}
+        }
+      }
+    });
+    return mql;
+  }
+
+  if (origMatchMedia && !window.__T3_MATCH_MEDIA_PATCHED__) {
+    window.__T3_MATCH_MEDIA_PATCHED__ = true;
+    window.matchMedia = function (query) {
+      if (typeof query === 'string') {
+        var q = query.toLowerCase().replace(/\s+/g, '');
+        if (q === '(prefers-color-scheme:dark)') return makeColorSchemeMql(query, true);
+        if (q === '(prefers-color-scheme:light)') return makeColorSchemeMql(query, false);
+      }
+      return origMatchMedia(query);
+    };
+  }
+
+  window.__agOnSystemThemeChanged = function (isDark) {
+    var sysDark = typeof isDark === 'boolean' ? isDark : getAndroidSystemDark();
+    window.__AG_SYSTEM_DARK__ = sysDark;
+    for (var i = 0; i < systemDarkListeners.length; i++) {
+      try { systemDarkListeners[i].notify(sysDark); } catch (_) {}
+    }
+    setTimeout(syncVisualThemeToNative, 60);
+  };
+
   // Live theme sync: push T3 Web UI light/dark changes to Android status/nav bars & ExtraKeysBar
   var lastReportedVisualTheme = '';
   function detectPaintedTheme() {

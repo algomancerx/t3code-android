@@ -33,7 +33,6 @@ import com.agy.core.CoreRuntimeState;
 import com.agy.core.CoreServiceLauncher;
 import com.agy.core.VoiceForegroundService;
 import com.agy.oauth.OAuthManager;
-import com.agy.oauth.OAuthTokenStore;
 import com.agy.runtime.RuntimeManager;
 import com.agy.shell.ShizukuBridge;
 import com.agy.theme.ThemeManager;
@@ -102,6 +101,16 @@ public class MainActivity extends Activity
 
     private final Handler handler = new Handler(Looper.getMainLooper());
 
+    private final Runnable splashWatchdog = new Runnable() {
+        @Override
+        public void run() {
+            if (appLoaded && !uiReady && !splash.isFatalShown()) {
+                Log.w(TAG, "watchdog: auto-dismissing splash after timeout");
+                dismissSplash();
+            }
+        }
+    };
+
     /**
      * Runs for the whole activity life: it drives the splash, loads the app on
      * ready, and keeps watching for a post-ready core death.
@@ -138,15 +147,8 @@ public class MainActivity extends Activity
                     splash.showLoading();
                 }
                 webViewHost.loadApp();
-                handler.postDelayed(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (appLoaded && !uiReady && !splash.isFatalShown()) {
-                            Log.w(TAG, "watchdog: auto-dismissing splash after timeout");
-                            dismissSplash();
-                        }
-                    }
-                }, 10000);
+                handler.removeCallbacks(splashWatchdog);
+                handler.postDelayed(splashWatchdog, 10000);
             }
             return;
         }
@@ -219,8 +221,6 @@ public class MainActivity extends Activity
         rootLayout.addView(splash.view(), ViewParams.full());
         splash.loadInitial();
 
-        splash.installExitAnimation(this);
-
         voiceDictation = new VoiceDictationController(this, new VoiceDictationController.Listener() {
             @Override
             public void onVoiceText(String text, boolean isFinal) {
@@ -278,6 +278,7 @@ public class MainActivity extends Activity
     /** Retry re-runs install + start: stop the service, then start it again. */
     private void retryCore() {
         splash.clearFatal();
+        handler.removeCallbacks(splashWatchdog);
         appLoaded = false;
         uiReady = false;
         loadedGeneration = -1;
@@ -307,6 +308,7 @@ public class MainActivity extends Activity
 
     /** Idempotent; called by AndroidBridge.onUiReady() on the main thread. */
     public void dismissSplash() {
+        handler.removeCallbacks(splashWatchdog);
         Log.i(TAG, "dismissSplash: fading out splashView (280ms)");
         splash.dismiss();
         if (!pendingSharedPayloads.isEmpty()) {
@@ -318,6 +320,7 @@ public class MainActivity extends Activity
     /** Called on the main thread when startup_ready.js signals AndroidBridge.onUiReady(). */
     public void onWebUiReady() {
         StartupPerf.mark("MainActivity.webUiReady");
+        handler.removeCallbacks(splashWatchdog);
         uiReady = true;
         flushPendingSharedPayloads();
         flushPendingShortcutAction();
@@ -396,38 +399,6 @@ public class MainActivity extends Activity
             } catch (Exception ignored) {
             }
             localPreviewDialog = null;
-        }
-    }
-
-    public void openRemotePortal(String url) {
-        if (url == null || !url.startsWith("https://antigravity.google.com")) {
-            return;
-        }
-        Uri uri = Uri.parse(url);
-        String defaultPkg = com.agy.oauth.CustomTabLauncher.resolveDefaultBrowserPackage(this);
-        if (defaultPkg != null) {
-            Intent customTab = new Intent(Intent.ACTION_VIEW, uri);
-            customTab.addCategory(Intent.CATEGORY_BROWSABLE);
-            customTab.setPackage(defaultPkg);
-            Bundle extras = new Bundle();
-            extras.putBinder("android.support.customtabs.extra.SESSION", null);
-            customTab.putExtras(extras);
-            customTab.putExtra("android.support.customtabs.extra.TOOLBAR_COLOR",
-                    themeManager != null ? themeManager.getBackgroundColor() : 0xFF101010);
-            customTab.putExtra("android.support.customtabs.extra.TITLE_VISIBILITY", 1);
-            customTab.putExtra("android.support.customtabs.extra.ENABLE_URLBAR_HIDING", true);
-            try {
-                startActivity(customTab);
-                Log.i(TAG, "opened remote portal in Custom Tab pkg=" + defaultPkg);
-                return;
-            } catch (Exception e) {
-                Log.w(TAG, "Custom Tab launch failed, falling back to browser: " + e.getMessage());
-            }
-        }
-        if (oauthManager != null) {
-            oauthManager.openInBrowser(this, url);
-        } else {
-            new com.agy.oauth.CustomTabLauncher().openInBrowser(this, url);
         }
     }
 
@@ -662,6 +633,9 @@ public class MainActivity extends Activity
         if (androidBridge != null) {
             androidBridge.setActivity(null);
         }
+        if (themeManager != null) {
+            themeManager.updateContext(null);
+        }
         if (rootLayout != null) {
             rootLayout.removeAllViews();
         }
@@ -738,8 +712,14 @@ public class MainActivity extends Activity
         }
         if (webViewHost != null && webViewHost.getWebView() != null) {
             String resolved = themeManager != null ? themeManager.getTheme() : "light";
+            boolean sysDark = com.agy.theme.ThemeResolver.isDark(
+                    com.agy.theme.ThemeColors.MODE_SYSTEM, this);
             webViewHost.getWebView().evaluateJavascript(
-                    "window.__AG_RESOLVED_THEME__='" + resolved + "'; window.__agOnSystemThemeChanged && window.__agOnSystemThemeChanged();", null);
+                    "window.__AG_SYSTEM_DARK__=" + (sysDark ? "true" : "false")
+                            + "; window.__AG_RESOLVED_THEME__='" + resolved
+                            + "'; window.__agOnSystemThemeChanged && window.__agOnSystemThemeChanged("
+                            + (sysDark ? "true" : "false") + ");",
+                    null);
         }
     }
 
