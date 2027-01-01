@@ -119,14 +119,25 @@
       '    cursor: pointer; flex: 0 0 auto;',
       '    transition: transform 120ms ease-out, background-color 140ms ease;',
       '  }',
+      '  .t3-mob-collapsed-attach {',
+      '    margin-inline-start: -7px !important;',
+      '  }',
       '  .t3-mob-collapsed-attach:active, .t3-mob-collapsed-mic:active {',
       '    transform: scale(0.94); background: var(--muted, rgba(128,128,128,0.14));',
       '  }',
       '  .t3-mob-collapsed-mic {',
       '    position: absolute; right: 50px; bottom: 8px; z-index: 2;',
       '  }',
+      '  [data-chat-composer-mobile-collapsed="true"] [data-chat-composer-transition-prompt="true"] {',
+      '    padding-bottom: 6px !important;',
+      '  }',
+      '  [data-chat-composer-mobile-collapsed="true"] > .h-8 {',
+      '    height: 36px !important;',
+      '    min-height: 36px !important;',
+      '  }',
       '  [data-chat-composer-mobile-collapsed="true"] [data-chat-composer-resting-controls="true"] {',
       '    padding-inline-end: 84px !important;',
+      '    gap: 2px !important;',
       '  }',
       '  [data-chat-composer-mobile-collapsed="false"] .t3-mob-collapsed-attach,',
       '  [data-chat-composer-mobile-collapsed="false"] .t3-mob-collapsed-mic {',
@@ -871,8 +882,29 @@
     rail.setAttribute('data-t3-settings-rail', '1');
     mainPane.setAttribute('data-t3-settings-main', '1');
     if (isNewShell) {
-      // Open Settings directly into the clean full-width Settings menu list
-      shell.setAttribute('data-t3-settings-view', 'menu');
+      // If arriving from a Settings search result click, open straight into Detail view
+      if (window.__t3OpenSettingsDetailUntil && Date.now() < window.__t3OpenSettingsDetailUntil) {
+        shell.setAttribute('data-t3-settings-view', 'detail');
+      } else {
+        shell.setAttribute('data-t3-settings-view', 'menu');
+      }
+    }
+
+    // Track Settings route transitions triggered by search results so we switch straight to Detail
+    if (!window.__t3SettingsSearchClickHooked) {
+      window.__t3SettingsSearchClickHooked = true;
+      document.addEventListener('click', function (ev) {
+        if (window.innerWidth > 767 || !ev.target || !ev.target.closest) return;
+        var sShell = document.querySelector('[data-t3-settings-shell="1"]');
+        if (!sShell) return;
+        var inSearchList = ev.target.closest(
+          '[role="option"], [role="listbox"] button, [role="listbox"] a, [data-t3-settings-rail="1"] [data-t3-mob-search-wrap="1"] ~ * button, [data-t3-settings-rail="1"] [data-t3-mob-search-wrap="1"] ~ * a'
+        );
+        if (inSearchList) {
+          window.__t3OpenSettingsDetailUntil = Date.now() + 1500;
+          sShell.setAttribute('data-t3-settings-view', 'detail');
+        }
+      }, true);
     }
 
     // Inject sticky "Settings" header + close button at top of menu list
@@ -935,19 +967,29 @@
       }
       if (/^(clear|close)\b/.test(lblLower)) continue;
       rowItems.push(item);
-      if (item.getAttribute('data-t3-mob-row') === '1') continue;
+      // Re-inject label & chevron if React reconciliation wiped children while preserving data-t3-mob-row
+      var hasLbl = Boolean(item.querySelector('.t3-mob-settings-label'));
+      var hasChev = Boolean(item.querySelector('.t3-mob-settings-chev'));
+      if (item.getAttribute('data-t3-mob-row') === '1' && hasLbl && hasChev) continue;
+      var firstBind = item.getAttribute('data-t3-mob-row') !== '1';
       item.setAttribute('data-t3-mob-row', '1');
-      var lblSpan = document.createElement('span');
-      lblSpan.className = 't3-mob-settings-label';
-      lblSpan.textContent = rawLbl;
-      var chevSpan = document.createElement('span');
-      chevSpan.className = 't3-mob-settings-chev';
-      chevSpan.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>';
-      item.appendChild(lblSpan);
-      item.appendChild(chevSpan);
-      item.addEventListener('click', function () {
-        shell.setAttribute('data-t3-settings-view', 'detail');
-      });
+      if (!hasLbl) {
+        var lblSpan = document.createElement('span');
+        lblSpan.className = 't3-mob-settings-label';
+        lblSpan.textContent = rawLbl;
+        item.appendChild(lblSpan);
+      }
+      if (!hasChev) {
+        var chevSpan = document.createElement('span');
+        chevSpan.className = 't3-mob-settings-chev';
+        chevSpan.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>';
+        item.appendChild(chevSpan);
+      }
+      if (firstBind) {
+        item.addEventListener('click', function () {
+          shell.setAttribute('data-t3-settings-view', 'detail');
+        });
+      }
     }
 
     // Apply rounded corners to the first & last row of EACH group (parent / separator boundary)
