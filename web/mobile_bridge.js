@@ -45,15 +45,41 @@
       '  [data-chat-composer-stack="true"] > .bottom-full > div {',
       '    padding-bottom: 16px !important;',
       '  }',
-      '  html[data-t3-ime-open="1"] [data-chat-composer-stack="true"] > .bottom-full {',
-      '    opacity: 0 !important;',
-      '    pointer-events: none !important;',
-      '    transition: opacity 150ms ease !important;',
+      '  html[data-t3-ime-open="1"] [data-chat-composer-stack="true"] > .bottom-full,',
+      '  html[data-t3-terminal-open="1"] [data-chat-composer-stack="true"] > .bottom-full,',
+      '  [data-chat-composer-overlay="true"][data-t3-compact-chat="1"] [data-chat-composer-stack="true"] > .bottom-full {',
+      '    display: none !important;',
       '  }',
-      '  /* Comfortable readable prompt text without distorting compact settings/search inputs */',
+      '  [data-chat-composer-overlay="true"] {',
+      '    overflow: hidden !important;',
+      '  }',
+      '  /* Honor user font-size setting (12-16px+) inside composer while keeping comfortable line-height */',
       '  .composer-tiptap.ProseMirror {',
-      '    font-size: 15px !important;',
       '    line-height: 1.45 !important;',
+      '  }',
+      '  /* Keep inline follow-up suggestion + [->] arrow on one clean line at all font sizes */',
+      '  [data-t3-suggestion-row="1"] {',
+      '    display: flex !important;',
+      '    flex-wrap: nowrap !important;',
+      '    align-items: center !important;',
+      '    gap: 8px !important;',
+      '    width: 100% !important;',
+      '    max-width: 100% !important;',
+      '    min-width: 0 !important;',
+      '  }',
+      '  [data-t3-suggestion-row="1"] > :not(button) {',
+      '    flex: 1 1 auto !important;',
+      '    min-width: 0 !important;',
+      '    overflow: hidden !important;',
+      '    text-overflow: ellipsis !important;',
+      '    white-space: nowrap !important;',
+      '  }',
+      '  button[aria-label="Use suggested prompt"] {',
+      '    flex: 0 0 auto !important;',
+      '    margin-inline-start: 0 !important;',
+      '    top: 0 !important;',
+      '    display: inline-flex !important;',
+      '    align-items: center !important;',
       '  }',
       '  /* Keep composer model picker anchored left beside attach button (no left<->right jump) */',
       '  [data-chat-composer-controls="footer"] {',
@@ -69,6 +95,42 @@
       '  }',
       '  [data-chat-composer-resting-controls="true"] {',
       '    align-items: center !important;',
+      '    min-height: 32px !important;',
+      '  }',
+      '  /* Match inactive/collapsed in-conversation prompt box to active/home/reference layout */',
+      '  [data-chat-composer-mobile-collapsed="true"] button[data-chat-composer-transition-actions="true"] {',
+      '    position: absolute !important;',
+      '    right: 12px !important;',
+      '    bottom: 8px !important;',
+      '    z-index: 2 !important;',
+      '  }',
+      '  [data-chat-composer-mobile-collapsed="true"][data-t3-empty-composer="1"] button[data-chat-composer-transition-actions="true"] {',
+      '    background: var(--secondary, rgba(128,128,128,0.16)) !important;',
+      '    color: var(--muted-foreground, #71717a) !important;',
+      '    opacity: 1 !important;',
+      '  }',
+      '  [data-chat-composer-mobile-collapsed="true"] [data-chat-composer-transition-prompt="true"] {',
+      '    padding-inline-end: 0 !important;',
+      '  }',
+      '  .t3-mob-collapsed-attach, .t3-mob-collapsed-mic {',
+      '    display: inline-flex; align-items: center; justify-content: center;',
+      '    width: 32px; height: 32px; padding: 0; border: none; border-radius: 9999px;',
+      '    background: transparent; color: var(--muted-foreground, #71717a);',
+      '    cursor: pointer; flex: 0 0 auto;',
+      '    transition: transform 120ms ease-out, background-color 140ms ease;',
+      '  }',
+      '  .t3-mob-collapsed-attach:active, .t3-mob-collapsed-mic:active {',
+      '    transform: scale(0.94); background: var(--muted, rgba(128,128,128,0.14));',
+      '  }',
+      '  .t3-mob-collapsed-mic {',
+      '    position: absolute; right: 50px; bottom: 8px; z-index: 2;',
+      '  }',
+      '  [data-chat-composer-mobile-collapsed="true"] [data-chat-composer-resting-controls="true"] {',
+      '    padding-inline-end: 84px !important;',
+      '  }',
+      '  [data-chat-composer-mobile-collapsed="false"] .t3-mob-collapsed-attach,',
+      '  [data-chat-composer-mobile-collapsed="false"] .t3-mob-collapsed-mic {',
+      '    display: none !important;',
       '  }',
       '  /* Preserve compact switch geometry & crisp icon alignment everywhere */',
       '  [role="switch"] { min-height: 0 !important; flex-shrink: 0; }',
@@ -84,35 +146,66 @@
       '    width: 100% !important; max-width: 100% !important; min-width: 100% !important;',
       '    flex: 1 1 100% !important; border-right: none !important;',
       '    padding: 0 0 calc(24px + env(safe-area-inset-bottom, 0px)) 0 !important;',
+      '    background: var(--muted, rgba(128,128,128,0.06)) !important;',
       '    overflow-y: auto !important; overflow-x: hidden !important;',
       '    display: flex !important; flex-direction: column !important; align-items: stretch !important;',
       '    gap: 0 !important; scrollbar-width: thin;',
       '  }',
-      '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] button:not(.t3-mob-settings-close),',
-      '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] [role="tab"],',
-      '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] a {',
-      '    width: calc(100% - 32px) !important; min-height: 56px !important; height: auto !important;',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] [data-t3-mob-row="1"] {',
+      '    width: calc(100% - 32px) !important; min-height: 52px !important; height: auto !important;',
       '    padding: 12px 16px !important; margin: 0 16px !important; border-radius: 0 !important;',
       '    display: flex !important; flex-direction: row !important; align-items: center !important;',
       '    justify-content: flex-start !important; gap: 12px !important;',
-      '    background: var(--card, rgba(128,128,128,0.08)) !important;',
+      '    background: var(--card, var(--background, #ffffff)) !important;',
       '    border: none !important;',
       '    border-bottom: 1px solid var(--border, rgba(128,128,128,0.14)) !important; text-align: left !important;',
       '    box-sizing: border-box !important; transition: transform 120ms ease-out, background-color 140ms ease !important;',
       '  }',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] [data-t3-mob-row="1"]:active {',
       '    transform: scale(0.985) !important;',
-      '    background: var(--muted, rgba(128,128,128,0.18)) !important;',
+      '    background: var(--accent, rgba(128,128,128,0.14)) !important;',
       '  }',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] [data-t3-mob-row="1"][aria-selected="true"],',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] [data-t3-mob-row="1"][data-state="active"] {',
-      '    background: var(--muted, rgba(128,128,128,0.14)) !important;',
+      '    background: var(--accent, rgba(128,128,128,0.12)) !important;',
       '  }',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] .t3-mob-row-first {',
       '    margin-top: 12px !important; border-top-left-radius: 12px !important; border-top-right-radius: 12px !important;',
       '  }',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] .t3-mob-row-last {',
       '    border-bottom-left-radius: 12px !important; border-bottom-right-radius: 12px !important; border-bottom: none !important;',
+      '  }',
+      '  /* Clean Settings search trigger & active search input bar (never stretches clear button) */',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] [data-t3-mob-search="1"] {',
+      '    width: calc(100% - 32px) !important; min-height: 44px !important; height: auto !important;',
+      '    margin: 12px 16px 0 16px !important; padding: 8px 12px !important;',
+      '    border-radius: 12px !important; border: none !important;',
+      '    background: var(--card, var(--background, #ffffff)) !important;',
+      '    display: flex !important; flex-direction: row !important; align-items: center !important;',
+      '    justify-content: flex-start !important; gap: 8px !important;',
+      '    box-sizing: border-box !important;',
+      '  }',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] [data-t3-mob-search-wrap="1"] {',
+      '    width: calc(100% - 32px) !important; min-height: 44px !important;',
+      '    margin: 12px 16px 4px 16px !important; padding: 4px 8px 4px 12px !important;',
+      '    border-radius: 12px !important;',
+      '    background: var(--card, var(--background, #ffffff)) !important;',
+      '    display: flex !important; flex-direction: row !important; align-items: center !important;',
+      '    gap: 8px !important; box-sizing: border-box !important;',
+      '  }',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] input {',
+      '    flex: 1 1 auto !important; min-width: 0 !important; width: auto !important;',
+      '    min-height: 36px !important; height: auto !important;',
+      '    background: transparent !important; color: var(--foreground, currentColor) !important;',
+      '    border: none !important; outline: none !important; box-shadow: none !important;',
+      '    padding: 4px 0 !important; margin: 0 !important;',
+      '  }',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] [data-t3-mob-search-wrap="1"] button {',
+      '    flex: 0 0 auto !important; width: 36px !important; min-width: 36px !important;',
+      '    height: 36px !important; min-height: 36px !important; margin: 0 0 0 auto !important;',
+      '    padding: 0 !important; border: none !important; border-radius: 8px !important;',
+      '    background: transparent !important; color: var(--muted-foreground, #71717a) !important;',
+      '    display: inline-flex !important; align-items: center !important; justify-content: center !important;',
       '  }',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] [data-t3-settings-rail="1"] svg {',
       '    width: 18px !important; height: 18px !important; flex-shrink: 0 !important;',
@@ -154,7 +247,8 @@
       '  [data-t3-settings-shell="1"][data-t3-settings-view="menu"] .t3-mob-settings-back { display: none !important; }',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="detail"] .t3-mob-settings-menu-hdr,',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="detail"] .t3-mob-settings-label,',
-      '  [data-t3-settings-shell="1"][data-t3-settings-view="detail"] .t3-mob-settings-chev { display: none !important; }',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="detail"] .t3-mob-settings-chev,',
+      '  [data-t3-settings-shell="1"][data-t3-settings-view="detail"] [data-t3-mob-dup-crumb="1"] { display: none !important; }',
       '  /* Settings detail spacing polish: prevent desktop right-aligned button indents & cramped padding */',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="detail"] [data-t3-settings-main="1"] input,',
       '  [data-t3-settings-shell="1"][data-t3-settings-view="detail"] [data-t3-settings-main="1"] select,',
@@ -398,6 +492,9 @@
   function signalReady() {
     checkPairingPrompt();
     pinEmptyComposerToBottom();
+    syncCompactChatOverlayState();
+    syncCollapsedComposerEmptyState();
+    alignSuggestedPromptButton();
     injectProviderInstallButtons();
     revampMobileSettings();
     if (bridge && typeof bridge.onUiReady === 'function') {
@@ -409,39 +506,73 @@
     return window.__AG_NATIVE_BRIDGE_TOKEN__ || token || '';
   }
 
-  // 2c. On-demand 1-tap Provider CLI Installer (Codex, Claude, Gemini, OpenCode, Pi, Agy)
-  // Uses quote-agnostic regexes because T3 Code renders CLI names in backticks (`codex`, `claude`)
-  // and also shows "Install and manage <Provider>." -> "Not installed." in Setup -> Runtime.
+  // 2c. On-demand 1-tap Provider CLI Installer (Codex, Claude, OpenCode, Muse Code, Pi, Kiro, fx, Gemini)
+  // Uses quote-agnostic regexes because T3 Code renders CLI names in backticks (`codex`, `claude`, `opencode`, `muse`, ...)
+  // and emits "is not installed or not on PATH", "was not found", "Could not start", and "Install and manage <Provider>."
+  function makeProviderStatusRe(namePattern) {
+    var phrase = '(?:could not start|was not found|not found|is not installed|not installed|not on path|failed to start|failed to execute|failed to run)';
+    return new RegExp(
+      phrase + '[^\\n]{0,100}\\b(?:' + namePattern + ')\\b|\\b(?:' + namePattern + ')\\b[^\\n]{0,100}' + phrase,
+      'i'
+    );
+  }
+
   var PROVIDER_MATCHERS = [
     {
       id: 'codex',
+      displayName: 'Codex',
       label: 'Install Codex CLI',
-      statusRe: /(?:could not start|was not found|not found|failed to start)[^\n]{0,80}\bcodex\b|\bcodex\b[^\n]{0,80}(?:was not found|not found|could not start)/i,
+      statusRe: makeProviderStatusRe('codex'),
       runtimeRe: /install and manage codex\.?/i
     },
     {
       id: 'claude',
+      displayName: 'Claude',
       label: 'Install Claude CLI',
-      statusRe: /(?:could not start|was not found|not found|failed to start)[^\n]{0,80}\bclaude\b|\bclaude\b[^\n]{0,80}(?:was not found|not found|could not start)/i,
+      statusRe: makeProviderStatusRe('claude(?:-code)?|claude agent'),
       runtimeRe: /install and manage claude\.?/i
     },
     {
       id: 'opencode',
+      displayName: 'OpenCode',
       label: 'Install OpenCode CLI',
-      statusRe: /(?:could not start|was not found|not found|failed to start)[^\n]{0,80}\bopencode\b|\bopencode\b[^\n]{0,80}(?:was not found|not found|could not start)/i,
+      statusRe: makeProviderStatusRe('opencode'),
       runtimeRe: /install and manage opencode\.?/i
     },
     {
-      id: 'gemini',
-      label: 'Install Gemini CLI',
-      statusRe: /(?:could not start|was not found|not found|failed to start)[^\n]{0,80}\bgemini\b|\bgemini\b[^\n]{0,80}(?:was not found|not found|could not start)/i,
-      runtimeRe: /install and manage gemini\.?/i
+      id: 'muse',
+      displayName: 'Muse Code',
+      label: 'Install Muse Code CLI',
+      statusRe: makeProviderStatusRe('muse(?:-code)?|muse code'),
+      runtimeRe: /install and manage muse(?:\s+code)?\.?/i
     },
     {
       id: 'pi',
+      displayName: 'Pi',
       label: 'Install Pi CLI',
-      statusRe: /(?:could not start|was not found|not found|failed to start)[^\n]{0,80}\bpi\b|\bpi\b[^\n]{0,80}(?:was not found|not found|could not start)/i,
+      statusRe: makeProviderStatusRe('pi'),
       runtimeRe: /install and manage pi\.?/i
+    },
+    {
+      id: 'kiro',
+      displayName: 'Kiro',
+      label: 'Install Kiro CLI',
+      statusRe: makeProviderStatusRe('kiro-cli|kiro'),
+      runtimeRe: /install and manage kiro\.?/i
+    },
+    {
+      id: 'fx',
+      displayName: 'fx',
+      label: 'Install fx CLI',
+      statusRe: makeProviderStatusRe('fx'),
+      runtimeRe: /install and manage fx\.?/i
+    },
+    {
+      id: 'gemini',
+      displayName: 'Gemini',
+      label: 'Install Gemini CLI',
+      statusRe: makeProviderStatusRe('gemini'),
+      runtimeRe: /install and manage gemini\.?/i
     }
   ];
 
@@ -485,6 +616,7 @@
     var statusEl = document.createElement('div');
     statusEl.style.cssText = 'font-size:12px;color:var(--muted-foreground,#71717a);word-break:break-word;display:none;line-height:1.45;';
     var timer = null;
+    var refreshed = false;
 
     function applyState(st) {
       if (!st) return;
@@ -496,7 +628,7 @@
       if (st.state === 'installing') {
         btn.disabled = true;
         btn.style.opacity = '0.75';
-        btn.textContent = 'Installing ' + spec.id + '\u2026';
+        btn.textContent = 'Installing ' + (spec.displayName || spec.id) + '\u2026';
         if (timer) clearTimeout(timer);
         timer = setTimeout(poll, 1200);
       } else if (st.state === 'done') {
@@ -505,7 +637,10 @@
         btn.style.background = '#059669';
         btn.textContent = 'Installed \u2713 (Refreshing\u2026)';
         statusEl.style.color = dark ? '#34d399' : '#047857';
-        setTimeout(refreshProvidersList, 700);
+        if (!refreshed) {
+          refreshed = true;
+          setTimeout(refreshProvidersList, 700);
+        }
       } else if (st.state === 'error') {
         btn.disabled = false;
         btn.style.opacity = '1';
@@ -538,7 +673,7 @@
       btn.disabled = true;
       btn.style.opacity = '0.75';
       btn.style.background = '#2563eb';
-      btn.textContent = 'Installing ' + spec.id + '\u2026';
+      btn.textContent = 'Installing ' + (spec.displayName || spec.id) + '\u2026';
       statusEl.style.display = 'block';
       statusEl.style.color = 'var(--muted-foreground,#71717a)';
       statusEl.textContent = 'Installing\u2026';
@@ -615,13 +750,17 @@
       if (el.getAttribute && el.getAttribute('data-t3-install-provider')) continue;
 
       var txt = (el.textContent || '').trim();
-      if (!txt || txt.length > 260) continue;
+      if (!txt || txt.length > 340) continue;
 
       var lower = txt.toLowerCase();
       var hasRuntimeHint = el.childElementCount === 0 && lower.indexOf('install and manage') !== -1;
       var hasStatusHint = lower.indexOf('not found') !== -1 ||
+        lower.indexOf('not installed') !== -1 ||
+        lower.indexOf('not on path') !== -1 ||
         lower.indexOf('could not start') !== -1 ||
-        lower.indexOf('failed to start') !== -1;
+        lower.indexOf('failed to start') !== -1 ||
+        lower.indexOf('failed to execute') !== -1 ||
+        lower.indexOf('failed to run') !== -1;
       if (!hasRuntimeHint && !hasStatusHint) continue;
 
       if (el.closest && el.closest('[data-t3-install-provider], button')) continue;
@@ -652,8 +791,11 @@
           if (el.closest && el.closest('[role="button"], [role="switch"], label')) break;
           var card = el.parentElement;
           var inToggleRow = false;
-          for (var td = 0; card && td < 4; td++) {
-            if (card.querySelector && card.querySelector('[role="switch"], input[type="checkbox"]') && (card.textContent || '').length < 320) {
+          for (var td = 0; card && td < 3; td++) {
+            var cardText = (card.textContent || '');
+            // Detail Status cards live near "Display name" / "Usage access" toggles — never treat them as toggle rows.
+            if (/display name|usage access/i.test(cardText)) break;
+            if (card.querySelector && card.querySelector('[role="switch"], input[type="checkbox"]') && cardText.length < 320) {
               inToggleRow = true;
               break;
             }
@@ -760,19 +902,44 @@
       rail.insertBefore(mHdr, rail.firstChild);
     }
 
-    // Enhance every rail button into a native-style inset grouped card row (icon + label + SVG chevron)
+    // Tag any active search input wrapper so its clear (x) button stays compact on the right
+    var railInputs = rail.querySelectorAll('input');
+    for (var ii = 0; ii < railInputs.length; ii++) {
+      var inpParent = railInputs[ii].parentElement;
+      if (inpParent && inpParent !== rail && inpParent.getAttribute('data-t3-mob-search-wrap') !== '1') {
+        inpParent.setAttribute('data-t3-mob-search-wrap', '1');
+      }
+    }
+
+    // Enhance only real Settings navigation rows (skip close button, search trigger, and search input controls)
     var items = rail.querySelectorAll('button, [role="tab"], a');
     var rowItems = [];
     for (var b = 0; b < items.length; b++) {
       var item = items[b];
       if (item.classList.contains('t3-mob-settings-close')) continue;
+      if (item.closest && item.closest('[data-t3-mob-search-wrap="1"]')) continue;
+      var rawLbl = extractSettingsItemLabel(item, b);
+      var lblLower = rawLbl.toLowerCase();
+      if (/^search\b/.test(lblLower)) {
+        item.setAttribute('data-t3-mob-search', '1');
+        item.removeAttribute('data-t3-mob-row');
+        var staleChev = item.querySelector('.t3-mob-settings-chev');
+        if (staleChev) staleChev.remove();
+        if (!item.querySelector('.t3-mob-settings-label')) {
+          var sLbl = document.createElement('span');
+          sLbl.className = 't3-mob-settings-label';
+          sLbl.textContent = rawLbl;
+          item.appendChild(sLbl);
+        }
+        continue;
+      }
+      if (/^(clear|close)\b/.test(lblLower)) continue;
       rowItems.push(item);
       if (item.getAttribute('data-t3-mob-row') === '1') continue;
       item.setAttribute('data-t3-mob-row', '1');
-      var label = extractSettingsItemLabel(item, b);
       var lblSpan = document.createElement('span');
       lblSpan.className = 't3-mob-settings-label';
-      lblSpan.textContent = label;
+      lblSpan.textContent = rawLbl;
       var chevSpan = document.createElement('span');
       chevSpan.className = 't3-mob-settings-chev';
       chevSpan.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>';
@@ -782,9 +949,37 @@
         shell.setAttribute('data-t3-settings-view', 'detail');
       });
     }
+
+    // Apply rounded corners to the first & last row of EACH group (parent / separator boundary)
+    function isGroupBreakBetween(a, b) {
+      if (!a || !b) return true;
+      if (a.parentElement !== b.parentElement) return true;
+      var cur = a.nextElementSibling;
+      while (cur && cur !== b) {
+        if (cur.tagName === 'HR' || cur.getAttribute('role') === 'separator' || cur.getAttribute('data-t3-mob-row') !== '1') {
+          return true;
+        }
+        cur = cur.nextElementSibling;
+      }
+      return false;
+    }
     for (var ri = 0; ri < rowItems.length; ri++) {
-      rowItems[ri].classList.toggle('t3-mob-row-first', ri === 0);
-      rowItems[ri].classList.toggle('t3-mob-row-last', ri === rowItems.length - 1);
+      var prevRow = ri > 0 ? rowItems[ri - 1] : null;
+      var nextRow = ri < rowItems.length - 1 ? rowItems[ri + 1] : null;
+      rowItems[ri].classList.toggle('t3-mob-row-first', isGroupBreakBetween(prevRow, rowItems[ri]));
+      rowItems[ri].classList.toggle('t3-mob-row-last', isGroupBreakBetween(rowItems[ri], nextRow));
+    }
+
+    // Hide redundant "Settings /" breadcrumb prefix in detail header so only "< Settings" + section name remain
+    var hdrKids = headerEl.querySelectorAll('span, a, div');
+    for (var hi = 0; hi < hdrKids.length; hi++) {
+      var hk = hdrKids[hi];
+      if (hk.classList.contains('t3-mob-settings-back') || hk.closest('.t3-mob-settings-back')) continue;
+      if (hk.childElementCount > 0) continue;
+      var ht = (hk.textContent || '').trim();
+      if (ht === 'Settings' || ht === '/') {
+        hk.setAttribute('data-t3-mob-dup-crumb', '1');
+      }
     }
 
     // Inject SVG back button in the detail header bar
@@ -860,10 +1055,161 @@
   }
 
   function isEmptyComposerScreen() {
-    return isRootHomeRoute() || Boolean(document.querySelector('[data-chat-composer-overlay="true"]'));
+    if (isRootHomeRoute()) return true;
+    return Boolean(document.querySelector('[data-chat-composer-overlay="true"]'))
+      && !document.querySelector('[data-chat-canvas] .messages-timeline-scroll');
   }
 
-  // Android back-button hook: Settings -> overlays/drawers -> SPA history -> home (never abruptly exits a conversation)
+  function alignSuggestedPromptButton() {
+    var btns = document.querySelectorAll('button[aria-label="Use suggested prompt"]');
+    for (var i = 0; i < btns.length; i++) {
+      var btn = btns[i];
+      var parent = btn.parentElement;
+      if (parent && parent.getAttribute('data-t3-suggestion-row') !== '1') {
+        parent.setAttribute('data-t3-suggestion-row', '1');
+      }
+    }
+  }
+
+  function syncCompactChatOverlayState() {
+    var hasTerminal = Boolean(document.querySelector('[data-terminal], .xterm, .ghostty-terminal'));
+    document.documentElement.setAttribute('data-t3-terminal-open', hasTerminal ? '1' : '0');
+    var overlays = document.querySelectorAll('[data-chat-composer-overlay="true"]');
+    for (var i = 0; i < overlays.length; i++) {
+      var ov = overlays[i];
+      var r = ov.getBoundingClientRect();
+      var stack = ov.querySelector('[data-chat-composer-stack="true"]');
+      var stackH = stack ? stack.getBoundingClientRect().height : 0;
+      var compact = r.height > 0 && (r.height < 280 || (r.height - stackH) < 96);
+      if (compact) {
+        ov.setAttribute('data-t3-compact-chat', '1');
+      } else {
+        ov.removeAttribute('data-t3-compact-chat');
+      }
+    }
+  }
+
+  function expandCollapsedComposerAndClick(surf, selector) {
+    if (!surf) return;
+    // Focus/tap the collapsed prompt surface so React mounts the real expanded footer
+    var promptBtn = surf.querySelector('[data-chat-composer-transition-prompt="true"], .composer-tiptap.ProseMirror');
+    if (promptBtn) {
+      try { promptBtn.click(); } catch (_) {}
+    }
+    // Wait a couple ticks for the real footer button to mount, then trigger it
+    var tries = 0;
+    var tryClick = function () {
+      var target = document.querySelector(selector);
+      if (target) {
+        try { target.click(); } catch (_) {}
+        return;
+      }
+      tries++;
+      if (tries < 6) setTimeout(tryClick, 60);
+    };
+    setTimeout(tryClick, 80);
+  }
+
+  function syncCollapsedComposerEmptyState() {
+    var surfaces = document.querySelectorAll('[data-chat-composer-mobile-collapsed="true"]');
+    for (var i = 0; i < surfaces.length; i++) {
+      var surf = surfaces[i];
+      var promptEl = surf.querySelector('[data-chat-composer-transition-prompt="true"]');
+      var editorEl = surf.querySelector('.composer-tiptap.ProseMirror');
+      var txt = '';
+      if (editorEl) {
+        txt = (editorEl.textContent || '').trim();
+      } else if (promptEl) {
+        txt = (promptEl.textContent || '').trim();
+      }
+      var isPlaceholder = !txt || txt === 'Ask anything...' || txt === 'Enable a provider in Settings';
+      if (isPlaceholder) {
+        surf.setAttribute('data-t3-empty-composer', '1');
+      } else {
+        surf.removeAttribute('data-t3-empty-composer');
+      }
+
+      // Inject Attach (paperclip) into resting controls left side so collapsed matches active/home
+      var resting = surf.querySelector('[data-chat-composer-resting-controls="true"]');
+      if (resting && !resting.querySelector('.t3-mob-collapsed-attach')) {
+        var attachBtn = document.createElement('button');
+        attachBtn.type = 'button';
+        attachBtn.className = 't3-mob-collapsed-attach';
+        attachBtn.setAttribute('aria-label', 'Attach files');
+        attachBtn.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>';
+        attachBtn.addEventListener('click', function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          hapticTick();
+          expandCollapsedComposerAndClick(
+            surf,
+            '[data-chat-composer-footer="true"] button[aria-label*="attach" i], [data-chat-composer-footer="true"] button[aria-label*="file" i], [data-chat-composer-footer="true"] button[aria-label*="add" i], [data-chat-composer-form="true"] input[type="file"]'
+          );
+        });
+        resting.insertBefore(attachBtn, resting.firstChild);
+      }
+
+      // Inject Mic button beside collapsed Send (no live voice waveform button)
+      if (!surf.querySelector('.t3-mob-collapsed-mic')) {
+        var micBtn = document.createElement('button');
+        micBtn.type = 'button';
+        micBtn.className = 't3-mob-collapsed-mic';
+        micBtn.setAttribute('aria-label', 'Voice input');
+        micBtn.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>';
+        micBtn.addEventListener('click', function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          hapticTick();
+          expandCollapsedComposerAndClick(
+            surf,
+            '[data-chat-composer-footer="true"] button[aria-label*="voice" i], [data-chat-composer-footer="true"] button[aria-label*="dictat" i], [data-chat-composer-footer="true"] button[aria-label*="mic" i], [data-chat-composer-footer="true"] button[aria-label*="speech" i], [data-chat-composer-footer="true"] button[aria-label*="record" i]'
+          );
+        });
+        surf.appendChild(micBtn);
+      }
+    }
+
+    // Clean up proxy buttons once composer expands
+    var expanded = document.querySelectorAll('[data-chat-composer-mobile-collapsed="false"]');
+    for (var j = 0; j < expanded.length; j++) {
+      var stale = expanded[j].querySelectorAll('.t3-mob-collapsed-attach, .t3-mob-collapsed-mic');
+      for (var k = 0; k < stale.length; k++) stale[k].remove();
+    }
+  }
+
+  function navigateToHomeScreen() {
+    // 1. Prefer T3 Code's own router buttons ("New thread" / Home link)
+    var homeCandidates = document.querySelectorAll(
+      'button[aria-label^="New thread" i], button[aria-label*="new chat" i], a[href="/"]'
+    );
+    for (var i = 0; i < homeCandidates.length; i++) {
+      var el = homeCandidates[i];
+      if (!el || !el.isConnected) continue;
+      if (el.closest && el.closest('[data-slot="sidebar"], [data-sidebar="sidebar"]')) continue;
+      var r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        try { el.click(); return true; } catch (_) {}
+      }
+    }
+    // 2. Fallback: look for any visible "New thread" action inside the sidebar/page
+    var anyHome = document.querySelector(
+      'a[href="/"], button[aria-label^="New thread" i], button[aria-label*="new thread" i]'
+    );
+    if (anyHome) {
+      try { anyHome.click(); return true; } catch (_) {}
+    }
+    // 3. Last resort: pushState to root
+    if (window.history && typeof window.history.pushState === 'function') {
+      try {
+        window.history.pushState({}, '', '/');
+        window.dispatchEvent(new PopStateEvent('popstate'));
+        return true;
+      } catch (_) {}
+    }
+    return false;
+  }
+
+  // Android back-button hook: Settings -> overlays/drawers -> sidebar -> SPA history / Home (never trapped in conversation)
   var spaDepth = 0;
   window.__t3HandleBack = function () {
     // 1. Two-level mobile Settings (Detail -> Menu -> Close)
@@ -887,7 +1233,17 @@
       }
     }
 
-    // 2. Dismiss open dialogs, drawers, sheets, or menus before navigating away
+    // 2. If mobile sidebar drawer is open, close it cleanly first
+    if (isSidebarOpen()) {
+      var trig = findSidebarTrigger();
+      if (trig) {
+        try { trig.click(); return true; } catch (_) {}
+      }
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+      return true;
+    }
+
+    // 3. Dismiss open dialogs, drawers, sheets, or menus before navigating away
     var overlay = findOpenOverlay();
     if (overlay) {
       overlay.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
@@ -895,26 +1251,26 @@
       return true;
     }
 
-    // 3. Step back through SPA navigation history tracked via pushState
-    if (spaDepth > 0 && window.history && typeof window.history.back === 'function') {
-      spaDepth = Math.max(0, spaDepth - 1);
-      window.history.back();
-      return true;
+    // 4. Inside a conversation or non-home sub-route: always escape to previous route or Home
+    if (!isEmptyComposerScreen() && !isPairingRoute()) {
+      var routeBefore = getCurrentRoute();
+      if (spaDepth > 0 && window.history && typeof window.history.back === 'function') {
+        spaDepth = Math.max(0, spaDepth - 1);
+        window.history.back();
+        setTimeout(function () {
+          // If history.back bounced to /pair or didn't leave this conversation, jump straight Home
+          if (isPairingRoute() || getCurrentRoute() === routeBefore) {
+            navigateToHomeScreen();
+          }
+        }, 180);
+        return true;
+      }
+      return navigateToHomeScreen();
     }
 
-    // 4. If currently inside a conversation or non-home sub-route, return home instead of exiting
+    // 5. Fallback for any remaining SPA history when not on empty home
     if (!isRootHomeRoute() && !isPairingRoute()) {
-      if (window.history && window.history.length > 1 && typeof window.history.back === 'function') {
-        window.history.back();
-        return true;
-      }
-      if (window.history && typeof window.history.pushState === 'function') {
-        window.history.pushState({}, '', '/');
-        try {
-          window.dispatchEvent(new PopStateEvent('popstate'));
-        } catch (_) {}
-        return true;
-      }
+      return navigateToHomeScreen();
     }
 
     return false;
@@ -937,6 +1293,9 @@
     }
     checkPairingPrompt();
     pinEmptyComposerToBottom();
+    syncCompactChatOverlayState();
+    syncCollapsedComposerEmptyState();
+    alignSuggestedPromptButton();
     injectProviderInstallButtons();
     revampMobileSettings();
   }
