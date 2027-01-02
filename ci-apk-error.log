@@ -1,0 +1,54 @@
+=== APK FAILURE ON COMMIT 9e01648dfd1c8010fdf36124e9b46e12d18d4b38 ===
+============================================================
+  T3 CODE ANDROID APK BUILD PIPELINE
+  RELEASE EDITION (com.t3code.local, port 45257)
+============================================================
+[*] Cleaning build directories...
+
+>>> [1/8] Generating Configs...
+[*] Configured manifest: package=dev.t3code.android, name=T3 Code, ports=45257/45260
+[OK] Generated BuildConfig.java -> /home/runner/work/t3code-android/t3code-android/build/gen/com/agy/BuildConfig.java
+[OK] Generated gen.xml -> /home/runner/work/t3code-android/t3code-android/build/res/values/gen.xml
+[OK] Generated manifest -> /home/runner/work/t3code-android/t3code-android/build/AndroidManifest.xml
+
+>>> [2/8] Generating R.java...
+[*] [02_r_java] Generating R.java...
+[*] [02_r_java] Generating fallback com.agy.R for package dev.t3code.android...
+[OK] [02_r_java] R.java generated in /home/runner/work/t3code-android/t3code-android/build/gen
+
+>>> [3/8] Compiling Java Sources...
+[*] [03_compile_java] Compiling Java sources...
+warning: [options] bootstrap class path not set in conjunction with -source 8
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+1 warning
+[OK] [03_compile_java] Compiled 298 classes into /home/runner/work/t3code-android/t3code-android/build/obj
+
+>>> [4/8] Converting Bytecode to classes.dex (D8)...
+[*] [04_dex] Running D8 dexer...
+[OK] [04_dex] Produced 421616 bytes classes.dex
+
+>>> [5/8] Staging Runtime and Web Assets...
+[!] Download failed from https://packages.termux.dev/apt/termux-main/pool/main/p/proot/proot_5.1.107.106_aarch64.deb: HTTP Error 404: Not Found
+[*] Staging Ubuntu 24.04 ARM64 rootfs + PRoot/tawcroot jniLibs -> /home/runner/work/t3code-android/t3code-android/build/staging...
+============================================================
+  BUILDING UBUNTU 24.04.5 ARM64 ROOTFS + PROOT/TAWCROOT (T3 v0.1.17)
+============================================================
+[*] Downloading https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.5-base-arm64.tar.gz -> ubuntu-base-24.04.5-base-arm64.tar.gz...
+[*] Downloading https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-arm64.tar.xz -> node-v22.24.0-linux-arm64.tar.xz...
+[*] Downloading https://github.com/pingdotgg/t3code/releases/download/v0.1.17/t3-0.1.17-linux-arm64.tar.gz -> t3-0.1.17-linux-arm64.tar.gz...
+[*] Downloading https://github.com/algomancerx/t3code/releases/download/android-client-v0.1.17/t3-client-android.tar.gz -> t3-client-android-0.1.17.tar.gz...
+[*] Downloading https://packages.termux.dev/apt/termux-main/pool/main/p/proot/proot_5.1.107.106_aarch64.deb -> proot_5.1.107.106_aarch64.deb...
+Traceback (most recent call last):
+  File "/home/runner/work/t3code-android/t3code-android/modules/builder/05_stage_assets.py", line 108, in <module>
+    main()
+  File "/home/runner/work/t3code-android/t3code-android/modules/builder/05_stage_assets.py", line 104, in main
+    stage_assets(staging_dir, no_bypass=no_bypass)
+  File "/home/runner/work/t3code-android/t3code-android/modules/builder/05_stage_assets.py", line 49, in stage_assets
+    build_rootfs.build_rootfs(rootfs_out)
+  File "/home/runner/work/t3code-android/t3code-android/modules/rootfs/build_rootfs.py", line 268, in build_rootfs
+    deb_paths[pkg] = _download(url, CACHE_DIR / "termux" / f"{pkg}_{ver}_aarch64.deb", sha)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/t3code-android/t3code-android/modules/rootfs/build_rootfs.py", line 132, in _download
+    raise RuntimeError(f"Failed to download {dest.name}: {last_err}")
+RuntimeError: Failed to download proot_5.1.107.106_aarch64.deb: HTTP Error 404: Not Found
