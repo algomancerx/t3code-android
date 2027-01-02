@@ -33,6 +33,10 @@ T3_TARBALL_URL = os.environ.get(
     "T3_TARBALL_URL",
     f"https://github.com/pingdotgg/t3code/releases/download/v{T3_VERSION}/t3-{T3_VERSION}-linux-arm64.tar.gz",
 )
+# Optional custom mobile-first web client tarball (replaces ONLY opt/t3/client/).
+T3_CLIENT_URL = os.environ.get("T3_CLIENT_URL", "").strip()
+T3_CLIENT_PATH = os.environ.get("T3_CLIENT_PATH", "").strip()
+T3_CLIENT_SHA256 = os.environ.get("T3_CLIENT_SHA256", "").strip()
 
 UBUNTU_VERSION = "24.04.5"
 UBUNTU_NAME = f"ubuntu-base-{UBUNTU_VERSION}-base-arm64.tar.gz"
@@ -205,6 +209,14 @@ def _resolve_t3_tarball() -> Path:
     return _download(T3_TARBALL_URL, CACHE_DIR / f"t3-{T3_VERSION}-linux-arm64.tar.gz")
 
 
+def _resolve_t3_client_tarball():
+    if T3_CLIENT_PATH and Path(T3_CLIENT_PATH).is_file():
+        return Path(T3_CLIENT_PATH)
+    if T3_CLIENT_URL:
+        return _download(T3_CLIENT_URL, CACHE_DIR / f"t3-client-android-{T3_VERSION}.tar.gz", T3_CLIENT_SHA256)
+    return None
+
+
 def _should_trim(member_name: str) -> bool:
     norm = "/" + member_name.lstrip("./")
     return any(norm.endswith(s) for s in TRIM_SUFFIXES)
@@ -250,6 +262,7 @@ def build_rootfs(out_dir: Path) -> dict:
     node_sha = NODE_SHA256 if NODE_VERSION == "22.24.0" else ""
     node_txz = _download(NODE_URLS, CACHE_DIR / NODE_NAME, node_sha)
     t3_tgz = _resolve_t3_tarball()
+    custom_client_tgz = _resolve_t3_client_tarball()
     deb_paths = {}
     for pkg, (ver, url, sha) in TERMUX_DEBS.items():
         deb_paths[pkg] = _download(url, CACHE_DIR / "termux" / f"{pkg}_{ver}_aarch64.deb", sha)
@@ -367,12 +380,16 @@ def build_rootfs(out_dir: Path) -> dict:
         )
 
         # 4f. T3 Code SEA binary + node_modules + client into /opt/t3/
+        # When custom_client_tgz is provided, ONLY opt/t3/client/ is swapped.
         t3_count = 0
+        custom_client_count = 0
         with tarfile.open(t3_tgz, "r:gz") as t3_tar:
             for member in t3_tar.getmembers():
                 parts = member.name.lstrip("./").split("/", 1)
                 rel = parts[1] if len(parts) == 2 else parts[0]
                 if not rel or rel == "." or _should_trim(rel):
+                    continue
+                if custom_client_tgz is not None and (rel == "client" or rel.startswith("client/")):
                     continue
                 arcname = f"opt/t3/{rel}"
                 if member.isdir():
@@ -388,6 +405,29 @@ def build_rootfs(out_dir: Path) -> dict:
                     ti.linkname = member.linkname
                     ti.mode = 0o777
                     out_tar.addfile(ti)
+
+        if custom_client_tgz is not None:
+            print(f"[*] Swapping opt/t3/client/ with custom mobile-first client: {custom_client_tgz.name}")
+            _add_dir(out_tar, "opt/t3/client", 0o755)
+            with tarfile.open(custom_client_tgz, "r:gz") as c_tar:
+                for member in c_tar.getmembers():
+                    rel = member.name.lstrip("./")
+                    if not rel or rel == "." or ".." in Path(rel).parts:
+                        continue
+                    arcname = f"opt/t3/client/{rel}"
+                    if member.isdir():
+                        _add_dir(out_tar, arcname, member.mode & 0o777 or 0o755)
+                    elif member.isfile():
+                        raw = c_tar.extractfile(member).read()
+                        _add_file_bytes(out_tar, arcname, raw, member.mode & 0o777 or 0o644)
+                        custom_client_count += 1
+                    elif member.issym():
+                        ti = tarfile.TarInfo(name=arcname)
+                        ti.type = tarfile.SYMTYPE
+                        ti.linkname = member.linkname
+                        ti.mode = 0o777
+                        out_tar.addfile(ti)
+            print(f"[OK] Custom mobile-first client staged ({custom_client_count} files).")
 
         # 4g. Standalone Node.js LTS ARM64 (bin/node, npm, npx) into /usr/local/
         # Required on PATH by T3 Code's Antigravity ACP runtime installer & MCP stdio servers.
@@ -434,12 +474,13 @@ def build_rootfs(out_dir: Path) -> dict:
         "archiveBytes": archive_bytes,
         "prootVersion": TERMUX_DEBS["proot"][0],
         "tawcrootBundled": tawcroot_built,
+        "customClient": custom_client_tgz is not None,
     }
     (assets_rootfs / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
     print(f"[OK] Built {archive_path.name}: {archive_bytes / (1024 * 1024):.1f} MB "
           f"(ubuntu files={file_count}, hardlinks materialized={hardlink_count}, t3 files={t3_count}, "
-          f"node files={node_count}, node=v{NODE_VERSION}, tawcroot={tawcroot_built})")
+          f"custom client files={custom_client_count}, node files={node_count}, node=v{NODE_VERSION}, tawcroot={tawcroot_built})")
     return manifest
 
 

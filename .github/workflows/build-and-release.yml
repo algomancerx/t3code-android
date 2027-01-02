@@ -1,16 +1,26 @@
 name: Build and Release T3 Code Android APK
 
 on:
+  push:
+    branches:
+      - ui/mobile-react-v2
+    paths-ignore:
+      - 'ci-apk-error.log'
+      - 'ci-apk-status.txt'
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Release Tag (e.g. v0.1.17)'
+        description: 'Release Tag (e.g. v0.1.17-mobile-react)'
         required: false
-        default: 'v0.1.17'
+        default: 'v0.1.17-mobile-react'
+      t3_client_url:
+        description: 'Custom mobile-first client tarball URL (replaces only opt/t3/client/)'
+        required: false
+        default: 'https://github.com/algomancerx/t3code/releases/download/android-client-v0.1.17/t3-client-android.tar.gz'
       publish_release:
         description: 'Publish GitHub Release'
         type: boolean
-        default: false
+        default: true
       draft:
         description: 'Create Draft Release'
         type: boolean
@@ -18,14 +28,14 @@ on:
       prerelease:
         description: 'Mark as Pre-release'
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: write
 
 jobs:
   build:
-    name: Build T3 Code Local APK
+    name: Build T3 Code Local APK (mobile-first React client)
     runs-on: ubuntu-latest
 
     steps:
@@ -73,8 +83,13 @@ jobs:
           fi
 
       - name: Build T3 Code APK (dist/t3code.apk)
+        env:
+          T3_CLIENT_URL: ${{ inputs.t3_client_url || 'https://github.com/algomancerx/t3code/releases/download/android-client-v0.1.17/t3-client-android.tar.gz' }}
+          T3_CLIENT_SHA256: '4ceff7762f02c624f8f2ecfbcda0b4efa5e41f2b2f7a9e18e79f30224b9a6148'
+        shell: bash
         run: |
-          bash build.sh
+          set -euo pipefail
+          bash build.sh 2>&1 | tee /tmp/ci-apk.log
 
       - name: Compute Cryptographic Checksums
         run: |
@@ -91,14 +106,63 @@ jobs:
           if-no-files-found: error
 
       - name: Publish GitHub Release
-        if: inputs.publish_release
+        if: ${{ github.event_name == 'push' || inputs.publish_release }}
+        id: release
+        continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.tag_name || github.ref_name }}
-          name: ${{ format('T3 Code Local {0}', github.event.inputs.tag_name || github.ref_name) }}
-          draft: ${{ github.event.inputs.draft || false }}
-          prerelease: ${{ github.event.inputs.prerelease || false }}
-          make_latest: true
+          tag_name: ${{ inputs.tag_name || 'v0.1.17-mobile-react' }}
+          name: ${{ format('T3 Code Local {0}', inputs.tag_name || 'v0.1.17-mobile-react') }}
+          draft: ${{ inputs.draft || false }}
+          prerelease: true
+          make_latest: false
           files: |
             dist/t3code.apk
             dist/SHA256SUMS.txt
+
+      - name: Record APK build status
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REL_OUTCOME: ${{ steps.release.outcome }}
+        shell: bash
+        run: |
+          set -u
+          SHA_LINE="$(cat dist/SHA256SUMS.txt 2>/dev/null || echo missing)"
+          SIZE_LINE="$(ls -lh dist/t3code.apk 2>/dev/null | awk '{print $5}' || echo missing)"
+          STATUS=$(printf "status=success\ncommit=%s\nrelease=%s\ntag=v0.1.17-mobile-react\nsize=%s\nsha256=%s\n" \
+            "${{ github.sha }}" "$REL_OUTCOME" "$SIZE_LINE" "$SHA_LINE")
+          EXIST_SHA=$(curl -sS -H "Authorization: Bearer ${GH_TOKEN}" \
+            "https://api.github.com/repos/${{ github.repository }}/contents/ci-apk-status.txt?ref=ui/mobile-react-v2" \
+            | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('sha',''))" 2>/dev/null || true)
+          B64=$(printf "%s\n" "$STATUS" | base64 -w0)
+          if [ -n "$EXIST_SHA" ]; then
+            BODY="{\"message\":\"ci: record APK build status [skip ci]\",\"content\":\"${B64}\",\"sha\":\"${EXIST_SHA}\",\"branch\":\"ui/mobile-react-v2\"}"
+          else
+            BODY="{\"message\":\"ci: record APK build status [skip ci]\",\"content\":\"${B64}\",\"branch\":\"ui/mobile-react-v2\"}"
+          fi
+          curl -sS -X PUT -H "Accept: application/vnd.github+json" -H "Authorization: Bearer ${GH_TOKEN}" \
+            "https://api.github.com/repos/${{ github.repository }}/contents/ci-apk-status.txt" -d "$BODY" || true
+
+      - name: Record APK build failure log
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -u
+          {
+            echo "=== APK FAILURE ON COMMIT ${{ github.sha }} ==="
+            tail -n 220 /tmp/ci-apk.log 2>/dev/null || echo "No /tmp/ci-apk.log generated."
+          } > /tmp/ci-apk-err.txt
+          EXIST_SHA=$(curl -sS -H "Authorization: Bearer ${GH_TOKEN}" \
+            "https://api.github.com/repos/${{ github.repository }}/contents/ci-apk-error.log?ref=ui/mobile-react-v2" \
+            | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('sha',''))" 2>/dev/null || true)
+          B64=$(base64 -w0 /tmp/ci-apk-err.txt)
+          if [ -n "$EXIST_SHA" ]; then
+            BODY="{\"message\":\"ci: record APK build error log [skip ci]\",\"content\":\"${B64}\",\"sha\":\"${EXIST_SHA}\",\"branch\":\"ui/mobile-react-v2\"}"
+          else
+            BODY="{\"message\":\"ci: record APK build error log [skip ci]\",\"content\":\"${B64}\",\"branch\":\"ui/mobile-react-v2\"}"
+          fi
+          curl -sS -X PUT -H "Accept: application/vnd.github+json" -H "Authorization: Bearer ${GH_TOKEN}" \
+            "https://api.github.com/repos/${{ github.repository }}/contents/ci-apk-error.log" -d "$BODY" || true
