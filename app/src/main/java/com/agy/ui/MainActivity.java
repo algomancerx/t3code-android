@@ -283,6 +283,9 @@ public class MainActivity extends Activity
         uiReady = false;
         loadedGeneration = -1;
         splashDeadline = System.currentTimeMillis() + SPLASH_TIMEOUT_MS;
+        CoreRuntimeState.serverUrl = null;
+        CoreRuntimeState.pairingUrl = null;
+        CoreRuntimeState.lastError = null;
         splash.showLoading();
         CoreServiceLauncher.stop(this);
         try {
@@ -311,10 +314,13 @@ public class MainActivity extends Activity
         handler.removeCallbacks(splashWatchdog);
         Log.i(TAG, "dismissSplash: fading out splashView (280ms)");
         splash.dismiss();
-        if (!pendingSharedPayloads.isEmpty()) {
-            flushPendingSharedPayloads();
+        if (appLoaded) {
+            uiReady = true;
+            if (!pendingSharedPayloads.isEmpty()) {
+                flushPendingSharedPayloads();
+            }
+            flushPendingShortcutAction();
         }
-        flushPendingShortcutAction();
     }
 
     /** Called on the main thread when startup_ready.js signals AndroidBridge.onUiReady(). */

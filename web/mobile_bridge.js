@@ -34,6 +34,7 @@
       '  /* Bottom-dock the empty-thread / main-screen composer (removes T3 Code ::before 50% vertical spacer) */',
       '  [data-chat-composer-overlay="true"] {',
       '    justify-content: flex-end !important;',
+      '    overflow: hidden !important;',
       '  }',
       '  [data-chat-composer-overlay="true"]::before {',
       '    display: none !important;',
@@ -49,9 +50,6 @@
       '  html[data-t3-terminal-open="1"] [data-chat-composer-stack="true"] > .bottom-full,',
       '  [data-chat-composer-overlay="true"][data-t3-compact-chat="1"] [data-chat-composer-stack="true"] > .bottom-full {',
       '    display: none !important;',
-      '  }',
-      '  [data-chat-composer-overlay="true"] {',
-      '    overflow: hidden !important;',
       '  }',
       '  /* Honor user font-size setting (12-16px+) inside composer while keeping comfortable line-height */',
       '  .composer-tiptap.ProseMirror {',
@@ -111,6 +109,7 @@
       '  }',
       '  [data-chat-composer-mobile-collapsed="true"] [data-chat-composer-transition-prompt="true"] {',
       '    padding-inline-end: 0 !important;',
+      '    padding-bottom: 6px !important;',
       '  }',
       '  .t3-mob-collapsed-attach, .t3-mob-collapsed-mic {',
       '    display: inline-flex; align-items: center; justify-content: center;',
@@ -127,9 +126,6 @@
       '  }',
       '  .t3-mob-collapsed-mic {',
       '    position: absolute; right: 50px; bottom: 8px; z-index: 2;',
-      '  }',
-      '  [data-chat-composer-mobile-collapsed="true"] [data-chat-composer-transition-prompt="true"] {',
-      '    padding-bottom: 6px !important;',
       '  }',
       '  [data-chat-composer-mobile-collapsed="true"] > .h-8 {',
       '    height: 36px !important;',
@@ -358,9 +354,11 @@
 
   // Route & state helpers for low-overhead DOM passes
   var pairingSettled = false;
-  var lastFallbackEditor = null;
-  var lastFallbackRoute = '';
   var cachedSettingsHeader = null;
+
+  function isMobile() {
+    return window.innerWidth <= 767;
+  }
 
   function getCurrentRoute() {
     var loc = window.location;
@@ -369,8 +367,10 @@
   }
 
   function isPairingRoute() {
-    var p = (window.location && window.location.pathname) ? window.location.pathname.toLowerCase() : '';
-    return p.indexOf('/pair') !== -1;
+    var loc = window.location;
+    var p = (loc && loc.pathname) ? loc.pathname.toLowerCase() : '';
+    var h = (loc && loc.hash) ? loc.hash.toLowerCase() : '';
+    return p.indexOf('/pair') !== -1 || h.indexOf('#token=') === 0;
   }
 
   function isSettingsOrSetupRoute() {
@@ -435,15 +435,17 @@
     var text = target.textContent || '';
     if (text && text.indexOf('Pair with this environment') !== -1) {
       pairingSettled = false;
-      body.style.opacity = '0';
       if (bridge && typeof bridge.getPairingUrl === 'function'
           && sessionStorage.getItem('t3_auto_paired') !== '1') {
-        var pairingUrl = bridge.getPairingUrl(token);
+        var pairingUrl = bridge.getPairingUrl(getBridgeToken());
         if (pairingUrl && pairingUrl.indexOf('#token=') !== -1) {
+          body.style.opacity = '0';
           sessionStorage.setItem('t3_auto_paired', '1');
           window.location.replace(pairingUrl);
+          return;
         }
       }
+      if (bodyHidden) body.style.opacity = '1';
     } else {
       if (bodyHidden) body.style.opacity = '1';
       if (!onPairRoute && document.querySelector('[data-chat-canvas], [data-chat-composer-overlay="true"], .composer-tiptap, header, nav')) {
@@ -452,62 +454,9 @@
     }
   }
 
-  // 2b. Mobile UX (UI-03): Pin the empty-thread / main-screen composer to the bottom of the screen
-  function pinEmptyComposerToBottom() {
-    if (window.innerWidth > 767) return;
-
-    // Primary path: T3 Code ChatView uses [data-chat-composer-overlay="true"] with a ::before 50% spacer
-    var overlays = document.querySelectorAll('[data-chat-composer-overlay="true"]');
-    if (overlays.length > 0) {
-      for (var o = 0; o < overlays.length; o++) {
-        var ov = overlays[o];
-        if (ov.getAttribute('data-t3-composer-pinned') !== '1') {
-          ov.setAttribute('data-t3-composer-pinned', '1');
-          ov.style.setProperty('justify-content', 'flex-end', 'important');
-        }
-      }
-      return;
-    }
-
-    // Skip fallback layout walk when we already inspected this editor on this route
-    var curRoute = getCurrentRoute();
-    if (lastFallbackEditor && lastFallbackEditor.isConnected && lastFallbackRoute === curRoute) return;
-
-    // Fallback path for alternative/older builds without data-chat-composer-overlay
-    var editor = document.querySelector('.composer-tiptap.ProseMirror, [data-chat-composer-form], form textarea');
-    if (!editor) return;
-    lastFallbackEditor = editor;
-    lastFallbackRoute = curRoute;
-
-    var rect = editor.getBoundingClientRect();
-    // Only adjust if composer is floating in the upper/middle portion of the viewport
-    if (rect.height === 0 || rect.bottom > window.innerHeight * 0.78) return;
-    var node = editor.parentElement;
-    for (var depth = 0; node && depth < 10; depth++) {
-      var cs = window.getComputedStyle(node);
-      var cls = typeof node.className === 'string' ? node.className : '';
-      if (cls.indexOf('my-auto') !== -1 || (cs.marginTop === 'auto' && cs.marginBottom === 'auto')) {
-        node.style.setProperty('margin-top', 'auto', 'important');
-        node.style.setProperty('margin-bottom', '0px', 'important');
-      }
-      if (cs.display === 'flex' && cs.flexDirection === 'column'
-          && (cs.justifyContent === 'center' || cls.indexOf('justify-center') !== -1)) {
-        node.style.setProperty('justify-content', 'flex-end', 'important');
-        node.style.setProperty('padding-bottom', 'calc(12px + env(safe-area-inset-bottom, 0px))', 'important');
-      }
-      node = node.parentElement;
-    }
-  }
-
   // 3. Signal UI ready to dismiss native splash once React mounts
   function signalReady() {
-    checkPairingPrompt();
-    pinEmptyComposerToBottom();
-    syncCompactChatOverlayState();
-    syncCollapsedComposerEmptyState();
-    alignSuggestedPromptButton();
-    injectProviderInstallButtons();
-    revampMobileSettings();
+    runUiPass();
     if (bridge && typeof bridge.onUiReady === 'function') {
       try { bridge.onUiReady(getBridgeToken()); } catch (_) {}
     }
@@ -518,8 +467,6 @@
   }
 
   // 2c. On-demand 1-tap Provider CLI Installer (Codex, Claude, OpenCode, Muse Code, Pi, Kiro, fx, Gemini)
-  // Uses quote-agnostic regexes because T3 Code renders CLI names in backticks (`codex`, `claude`, `opencode`, `muse`, ...)
-  // and emits "is not installed or not on PATH", "was not found", "Could not start", and "Install and manage <Provider>."
   function makeProviderStatusRe(namePattern) {
     var phrase = '(?:could not start|was not found|not found|is not installed|not installed|not on path|failed to start|failed to execute|failed to run)';
     return new RegExp(
@@ -529,63 +476,23 @@
   }
 
   var PROVIDER_MATCHERS = [
-    {
-      id: 'codex',
-      displayName: 'Codex',
-      label: 'Install Codex CLI',
-      statusRe: makeProviderStatusRe('codex'),
-      runtimeRe: /install and manage codex\.?/i
-    },
-    {
-      id: 'claude',
-      displayName: 'Claude',
-      label: 'Install Claude CLI',
-      statusRe: makeProviderStatusRe('claude(?:-code)?|claude agent'),
-      runtimeRe: /install and manage claude\.?/i
-    },
-    {
-      id: 'opencode',
-      displayName: 'OpenCode',
-      label: 'Install OpenCode CLI',
-      statusRe: makeProviderStatusRe('opencode'),
-      runtimeRe: /install and manage opencode\.?/i
-    },
-    {
-      id: 'muse',
-      displayName: 'Muse Code',
-      label: 'Install Muse Code CLI',
-      statusRe: makeProviderStatusRe('muse(?:-code)?|muse code'),
-      runtimeRe: /install and manage muse(?:\s+code)?\.?/i
-    },
-    {
-      id: 'pi',
-      displayName: 'Pi',
-      label: 'Install Pi CLI',
-      statusRe: makeProviderStatusRe('pi'),
-      runtimeRe: /install and manage pi\.?/i
-    },
-    {
-      id: 'kiro',
-      displayName: 'Kiro',
-      label: 'Install Kiro CLI',
-      statusRe: makeProviderStatusRe('kiro-cli|kiro'),
-      runtimeRe: /install and manage kiro\.?/i
-    },
-    {
-      id: 'fx',
-      displayName: 'fx',
-      label: 'Install fx CLI',
-      statusRe: makeProviderStatusRe('fx'),
-      runtimeRe: /install and manage fx\.?/i
-    },
-    {
-      id: 'gemini',
-      displayName: 'Gemini',
-      label: 'Install Gemini CLI',
-      statusRe: makeProviderStatusRe('gemini'),
-      runtimeRe: /install and manage gemini\.?/i
-    }
-  ];
+    { id: 'codex', displayName: 'Codex' },
+    { id: 'claude', displayName: 'Claude', namePattern: 'claude(?:-code)?|claude agent' },
+    { id: 'opencode', displayName: 'OpenCode' },
+    { id: 'muse', displayName: 'Muse Code', namePattern: 'muse(?:-code)?|muse code', runtimeRe: /install and manage muse(?:\s+code)?\.?/i },
+    { id: 'pi', displayName: 'Pi' },
+    { id: 'kiro', displayName: 'Kiro', namePattern: 'kiro-cli|kiro' },
+    { id: 'fx', displayName: 'fx' },
+    { id: 'gemini', displayName: 'Gemini' }
+  ].map(function (p) {
+    return {
+      id: p.id,
+      displayName: p.displayName,
+      label: 'Install ' + p.displayName + ' CLI',
+      statusRe: makeProviderStatusRe(p.namePattern || p.id),
+      runtimeRe: p.runtimeRe || new RegExp('install and manage ' + p.id + '\\.?', 'i')
+    };
+  });
 
   function refreshProvidersList() {
     var btns = document.querySelectorAll('button');
@@ -600,18 +507,28 @@
     try { window.location.reload(); } catch (_) {}
   }
 
-  function isDarkSurface() {
-    if (document.documentElement.classList.contains('dark')) return true;
-    if (window.__AG_RESOLVED_THEME__ === 'dark') return true;
-    if (window.__AG_RESOLVED_THEME__ === 'light') return false;
+  function detectPaintedTheme() {
+    var html = document.documentElement;
+    if (html) {
+      if (html.classList.contains('dark') || html.getAttribute('data-theme') === 'dark') return 'dark';
+      if (html.classList.contains('light') || html.getAttribute('data-theme') === 'light') return 'light';
+    }
     try {
-      var bg = window.getComputedStyle(document.body).backgroundColor || '';
-      var m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-      if (m) {
+      var bodyBg = window.getComputedStyle(document.body).backgroundColor || '';
+      var m = bodyBg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/);
+      if (m && (m[4] === undefined || parseFloat(m[4]) > 0.1)) {
         var lum = (0.299 * +m[1] + 0.587 * +m[2] + 0.114 * +m[3]) / 255;
-        return lum < 0.5;
+        return lum < 0.5 ? 'dark' : 'light';
       }
     } catch (_) {}
+    return '';
+  }
+
+  function isDarkSurface() {
+    var painted = detectPaintedTheme();
+    if (painted) return painted === 'dark';
+    if (window.__AG_RESOLVED_THEME__ === 'dark') return true;
+    if (window.__AG_RESOLVED_THEME__ === 'light') return false;
     return true;
   }
 
@@ -661,7 +578,17 @@
       }
     }
 
+    function stopPolling() {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    }
+    wrap._t3Cleanup = stopPolling;
+
     function poll() {
+      timer = null;
+      if (!wrap.isConnected) return;
       try {
         var raw = bridge.getProviderInstallStatus(getBridgeToken(), spec.id);
         applyState(JSON.parse(raw || '{}'));
@@ -679,7 +606,7 @@
     btn.addEventListener('click', function (ev) {
       ev.preventDefault();
       ev.stopPropagation();
-      if (timer) clearTimeout(timer);
+      stopPolling();
       var dark = isDarkSurface();
       btn.disabled = true;
       btn.style.opacity = '0.75';
@@ -691,13 +618,15 @@
       try {
         var res = JSON.parse(bridge.installProvider(getBridgeToken(), spec.id) || '{}');
         applyState(res);
+        if (res && res.state === 'installing' && !timer) {
+          timer = setTimeout(poll, 1000);
+        }
       } catch (e) {
         btn.disabled = false;
         btn.style.opacity = '1';
         statusEl.style.color = dark ? '#f87171' : '#b91c1c';
         statusEl.textContent = 'Install failed: ' + (e && e.message ? e.message : e);
       }
-      if (!timer) timer = setTimeout(poll, 1000);
     });
 
     wrap.appendChild(btn);
@@ -716,19 +645,25 @@
 
     // Prune any orphaned widget whose container no longer indicates a missing CLI
     var presentIds = {};
+    function removeWidget(el) {
+      if (el && typeof el._t3Cleanup === 'function') {
+        try { el._t3Cleanup(); } catch (_) {}
+      }
+      if (el) el.remove();
+    }
     for (var k = 0; k < existing.length; k++) {
       var w = existing[k];
       var parent = w.parentElement;
-      if (!parent) { w.remove(); continue; }
+      if (!parent) { removeWidget(w); continue; }
       var pid = w.getAttribute('data-t3-install-provider');
       var spec = null;
       for (var sm = 0; sm < PROVIDER_MATCHERS.length; sm++) {
         if (PROVIDER_MATCHERS[sm].id === pid) { spec = PROVIDER_MATCHERS[sm]; break; }
       }
-      if (!spec) { w.remove(); continue; }
+      if (!spec) { removeWidget(w); continue; }
       var parentText = (parent.textContent || '');
       if (!spec.statusRe.test(parentText) && !(spec.runtimeRe.test(parentText) && /not installed/i.test(parentText))) {
-        w.remove();
+        removeWidget(w);
       } else {
         presentIds[pid] = true;
       }
@@ -882,8 +817,9 @@
     rail.setAttribute('data-t3-settings-rail', '1');
     mainPane.setAttribute('data-t3-settings-main', '1');
     if (isNewShell) {
-      // If arriving from a Settings search result click, open straight into Detail view
+      // One-shot flag: consume immediately so reopening Settings later lands on menu
       if (window.__t3OpenSettingsDetailUntil && Date.now() < window.__t3OpenSettingsDetailUntil) {
+        window.__t3OpenSettingsDetailUntil = 0;
         shell.setAttribute('data-t3-settings-view', 'detail');
       } else {
         shell.setAttribute('data-t3-settings-view', 'menu');
@@ -1220,29 +1156,26 @@
   }
 
   function navigateToHomeScreen() {
-    // 1. Prefer T3 Code's own router buttons ("New thread" / Home link)
-    var homeCandidates = document.querySelectorAll(
-      'button[aria-label^="New thread" i], button[aria-label*="new chat" i], a[href="/"]'
+    var candidates = document.querySelectorAll(
+      'button[aria-label^="New thread" i], button[aria-label*="new chat" i], button[aria-label*="new thread" i], a[href="/"]'
     );
-    for (var i = 0; i < homeCandidates.length; i++) {
-      var el = homeCandidates[i];
+    var fallback = null;
+    for (var i = 0; i < candidates.length; i++) {
+      var el = candidates[i];
       if (!el || !el.isConnected) continue;
+      if (!fallback) fallback = el;
       if (el.closest && el.closest('[data-slot="sidebar"], [data-sidebar="sidebar"]')) continue;
       var r = el.getBoundingClientRect();
       if (r.width > 0 && r.height > 0) {
         try { el.click(); return true; } catch (_) {}
       }
     }
-    // 2. Fallback: look for any visible "New thread" action inside the sidebar/page
-    var anyHome = document.querySelector(
-      'a[href="/"], button[aria-label^="New thread" i], button[aria-label*="new thread" i]'
-    );
-    if (anyHome) {
-      try { anyHome.click(); return true; } catch (_) {}
+    if (fallback) {
+      try { fallback.click(); return true; } catch (_) {}
     }
-    // 3. Last resort: pushState to root
     if (window.history && typeof window.history.pushState === 'function') {
       try {
+        skipNextPushDepth = true;
         window.history.pushState({}, '', '/');
         window.dispatchEvent(new PopStateEvent('popstate'));
         return true;
@@ -1253,9 +1186,10 @@
 
   // Android back-button hook: Settings -> overlays/drawers -> sidebar -> SPA history / Home (never trapped in conversation)
   var spaDepth = 0;
+  var skipNextPushDepth = false;
   window.__t3HandleBack = function () {
     // 1. Two-level mobile Settings (Detail -> Menu -> Close)
-    if (window.innerWidth <= 767) {
+    if (isMobile()) {
       var shell = document.querySelector('[data-t3-settings-shell="1"]');
       if (shell) {
         var view = shell.getAttribute('data-t3-settings-view');
@@ -1293,11 +1227,10 @@
       return true;
     }
 
-    // 4. Inside a conversation or non-home sub-route: always escape to previous route or Home
+    // 4. Inside a conversation or non-home sub-route: pop history (popstate decrements spaDepth once)
     if (!isEmptyComposerScreen() && !isPairingRoute()) {
       var routeBefore = getCurrentRoute();
       if (spaDepth > 0 && window.history && typeof window.history.back === 'function') {
-        spaDepth = Math.max(0, spaDepth - 1);
         window.history.back();
         setTimeout(function () {
           // If history.back bounced to /pair or didn't leave this conversation, jump straight Home
@@ -1334,12 +1267,14 @@
       uiTimerId = 0;
     }
     checkPairingPrompt();
-    pinEmptyComposerToBottom();
     syncCompactChatOverlayState();
     syncCollapsedComposerEmptyState();
     alignSuggestedPromptButton();
     injectProviderInstallButtons();
     revampMobileSettings();
+    attachScrollBottomObserver();
+    updateScrollBottomBtn();
+    patchBrowserHostSetup();
   }
 
   function scheduleUiPass(fallbackMs) {
@@ -1362,7 +1297,6 @@
     var nextRoute = getCurrentRoute();
     if (nextRoute !== lastObservedRoute) {
       lastObservedRoute = nextRoute;
-      lastFallbackEditor = null;
       cachedSettingsHeader = null;
       if (isPairingRoute()) pairingSettled = false;
     }
@@ -1376,7 +1310,9 @@
         var prevRoute = getCurrentRoute();
         var res = origPushState.apply(this, arguments);
         var nextRoute = getCurrentRoute();
-        if (nextRoute !== prevRoute && !isPairingRoute()) {
+        if (skipNextPushDepth) {
+          skipNextPushDepth = false;
+        } else if (nextRoute !== prevRoute && !isPairingRoute()) {
           spaDepth++;
         }
         onRouteChange();
@@ -1398,28 +1334,42 @@
   });
   window.addEventListener('hashchange', onRouteChange);
   window.addEventListener('resize', function () {
-    lastFallbackEditor = null;
     scheduleUiPass(120);
   });
 
+  var readySignaled = false;
+  var readyFallbackTimer = null;
+  function trySignalReadyOnce() {
+    if (readySignaled) return;
+    var r = document.getElementById('root');
+    if (r && r.childElementCount > 0) {
+      readySignaled = true;
+      if (readyFallbackTimer) {
+        clearTimeout(readyFallbackTimer);
+        readyFallbackTimer = null;
+      }
+      requestAnimationFrame(signalReady);
+    }
+  }
+
   var uiObs = new MutationObserver(function () {
+    trySignalReadyOnce();
     scheduleUiPass(120);
   });
   uiObs.observe(document.documentElement, { childList: true, subtree: true });
 
   var root = document.getElementById('root');
   if (root && root.childElementCount > 0) {
+    readySignaled = true;
     requestAnimationFrame(signalReady);
   } else {
-    var obs = new MutationObserver(function () {
-      var r = document.getElementById('root');
-      if (r && r.childElementCount > 0) {
-        obs.disconnect();
-        requestAnimationFrame(signalReady);
+    readyFallbackTimer = setTimeout(function () {
+      readyFallbackTimer = null;
+      if (!readySignaled) {
+        readySignaled = true;
+        signalReady();
       }
-    });
-    obs.observe(document.documentElement, { childList: true, subtree: true });
-    setTimeout(signalReady, 2500);
+    }, 2500);
   }
 
   // 4. Extra-Keys bar gating for Ghostty / terminal focus
@@ -1455,7 +1405,7 @@
     } catch (_) {}
   }
 
-  window.__t3PasteBlob = function (base64, mimeType, fileName) {
+  window.__agDeliverPastedImage = function (base64, mimeType, fileName) {
     try {
       var bin = atob(base64);
       var bytes = new Uint8Array(bin.length);
@@ -1472,12 +1422,12 @@
       target.dispatchEvent(evt);
     } catch (_) {}
   };
-  // Alias expected by AgyWebView / ClipboardImageReader
-  window.__agDeliverPastedImage = window.__t3PasteBlob;
 
-  // 5b. Android Share Sheet payload bridge into TipTap composer
-  window.__agDeliverSharedPayload = function (payload) {
+  // 5b. Android Share Sheet payload bridge into TipTap composer (bounded retries)
+  var MAX_SHARE_RETRIES = 12;
+  window.__agDeliverSharedPayload = function (payload, attempt) {
     if (!payload) return;
+    var tries = typeof attempt === 'number' ? attempt : 0;
     var parts = [];
     if (payload.subject && String(payload.subject).trim()) {
       parts.push(String(payload.subject).trim());
@@ -1496,11 +1446,12 @@
     if (!combined) return;
     var target = document.querySelector('.composer-tiptap.ProseMirror, .ProseMirror');
     if (!target) {
+      if (tries >= MAX_SHARE_RETRIES) return;
       window.__AG_PENDING_SHARED_PAYLOAD__ = payload;
       setTimeout(function () {
         if (window.__AG_PENDING_SHARED_PAYLOAD__ === payload) {
           window.__AG_PENDING_SHARED_PAYLOAD__ = null;
-          window.__agDeliverSharedPayload(payload);
+          window.__agDeliverSharedPayload(payload, tries + 1);
         }
       }, 400);
       return;
@@ -1570,25 +1521,16 @@
     }
   }
 
-  var boundTimelineResizeObs = null;
   function attachScrollBottomObserver() {
-    if (window.innerWidth > 767) return;
+    if (!isMobile()) return;
     var scroller = getTimelineScroller();
     if (scroller === boundTimelineScroller) return;
     if (boundTimelineScroller) {
       try { boundTimelineScroller.removeEventListener('scroll', onTimelineScroll); } catch (_) {}
     }
-    if (boundTimelineResizeObs) {
-      try { boundTimelineResizeObs.disconnect(); } catch (_) {}
-      boundTimelineResizeObs = null;
-    }
     boundTimelineScroller = scroller;
     if (boundTimelineScroller) {
       boundTimelineScroller.addEventListener('scroll', onTimelineScroll, { passive: true });
-      if (typeof MutationObserver === 'function') {
-        boundTimelineResizeObs = new MutationObserver(onTimelineScroll);
-        boundTimelineResizeObs.observe(boundTimelineScroller, { childList: true, subtree: true, characterData: true });
-      }
     }
     updateScrollBottomBtn();
   }
@@ -1666,23 +1608,9 @@
 
   // Live theme sync: push T3 Web UI light/dark changes to Android status/nav bars & ExtraKeysBar
   var lastReportedVisualTheme = '';
-  function detectPaintedTheme() {
-    var html = document.documentElement;
-    if (html) {
-      if (html.classList.contains('dark') || html.getAttribute('data-theme') === 'dark') return 'dark';
-      if (html.classList.contains('light') || html.getAttribute('data-theme') === 'light') return 'light';
-    }
-    try {
-      var bodyBg = window.getComputedStyle(document.body).backgroundColor || '';
-      var m = bodyBg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/);
-      if (m && (m[4] === undefined || parseFloat(m[4]) > 0.1)) {
-        var lum = (0.299 * +m[1] + 0.587 * +m[2] + 0.114 * +m[3]) / 255;
-        return lum < 0.5 ? 'dark' : 'light';
-      }
-    } catch (_) {}
-    return '';
-  }
+  var themeSyncTimer = null;
   function syncVisualThemeToNative() {
+    themeSyncTimer = null;
     if (!bridge || typeof bridge.onVisualThemeChanged !== 'function') return;
     var visual = detectPaintedTheme();
     if (!visual || visual === lastReportedVisualTheme) return;
@@ -1691,7 +1619,8 @@
     try { bridge.onVisualThemeChanged(visual); } catch (_) {}
   }
   var themeObs = new MutationObserver(function () {
-    setTimeout(syncVisualThemeToNative, 40);
+    if (themeSyncTimer) clearTimeout(themeSyncTimer);
+    themeSyncTimer = setTimeout(syncVisualThemeToNative, 40);
   });
   if (document.documentElement) {
     themeObs.observe(document.documentElement, {
@@ -1710,14 +1639,6 @@
       updateScrollBottomBtn();
     }
   }
-
-  var origRunUiPass = runUiPass;
-  runUiPass = function () {
-    origRunUiPass();
-    attachScrollBottomObserver();
-    updateScrollBottomBtn();
-  };
-  setTimeout(attachScrollBottomObserver, 300);
 
   // Subtle haptic feedback on Settings row & install button taps
   document.addEventListener('click', function (e) {
@@ -1876,11 +1797,8 @@
     var url = normalizeBrowserUrl(rawUrl);
     if (bridge && typeof bridge.openBrowser === 'function') {
       try {
-        if (bridge.openBrowser(token, url)) return true;
+        return Boolean(bridge.openBrowser(getBridgeToken(), url));
       } catch (_) {}
-    }
-    if (bridge && typeof bridge.openLocalPreview === 'function' && /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(url)) {
-      try { return Boolean(bridge.openLocalPreview(token, url)); } catch (_) {}
     }
     return false;
   }
@@ -1953,11 +1871,4 @@
       try { t.blur(); } catch (_) {}
     }
   }, true);
-
-  var origRunUiPassWithBrowser = runUiPass;
-  runUiPass = function () {
-    origRunUiPassWithBrowser();
-    patchBrowserHostSetup();
-  };
-  setTimeout(patchBrowserHostSetup, 300);
 })();

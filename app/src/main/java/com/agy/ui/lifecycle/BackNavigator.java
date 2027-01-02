@@ -12,21 +12,22 @@ public final class BackNavigator {
 
     /** Returns true when the WebView consumed the back press. */
     public static boolean handle(WebView webView) {
-        if (webView != null && webView.canGoBack()) {
-            WebBackForwardList list = webView.copyBackForwardList();
-            if (list != null) {
-                int prevIndex = list.getCurrentIndex() - 1;
-                if (prevIndex >= 0) {
-                    WebHistoryItem prev = list.getItemAtIndex(prevIndex);
-                    String prevUrl = prev != null ? prev.getUrl() : null;
-                    if (prevUrl != null && (prevUrl.contains("/pair") || prevUrl.contains("#token="))) {
-                        return false;
-                    }
+        if (webView == null || !webView.canGoBack()) {
+            return false;
+        }
+        WebBackForwardList list = webView.copyBackForwardList();
+        int prevIndex = list != null ? list.getCurrentIndex() - 1 : -1;
+        if (prevIndex >= 0) {
+            WebHistoryItem prev = list.getItemAtIndex(prevIndex);
+            String prevUrl = prev != null ? prev.getUrl() : null;
+            if (prevUrl != null) {
+                String lower = prevUrl.toLowerCase(java.util.Locale.US);
+                if (lower.contains("/pair") || lower.contains("#token=")) {
+                    return false;
                 }
             }
-            webView.goBack();
-            return true;
         }
-        return false;
+        webView.goBack();
+        return true;
     }
 }
