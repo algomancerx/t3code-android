@@ -57,6 +57,7 @@ NODE_URLS = [
 NODE_SHA256 = "2c80687029b236cb3db838be270e061391b6cee0bf32ac9aa303a3f15c405152"
 
 TERMUX_REPO = "https://packages.termux.dev/apt/termux-main"
+TERMUX_INDEX_URL = f"{TERMUX_REPO}/dists/stable/main/binary-aarch64/Packages"
 TERMUX_DEBS = {
     "proot": (
         "5.1.107.106",
@@ -130,6 +131,42 @@ def _download(urls, dest: Path, expected_sha256: str = "") -> Path:
             tmp.unlink(missing_ok=True)
             print(f"[!] Download failed from {url}: {e}", file=sys.stderr)
     raise RuntimeError(f"Failed to download {dest.name}: {last_err}")
+
+
+_TERMUX_INDEX_CACHE = None
+
+
+def _lookup_termux_deb(pkg: str):
+    """Resolve current version, URL, and SHA-256 for pkg from Termux Packages index."""
+    global _TERMUX_INDEX_CACHE
+    if _TERMUX_INDEX_CACHE is None:
+        print(f"[*] Fetching Termux package index: {TERMUX_INDEX_URL}")
+        req = urllib.request.Request(TERMUX_INDEX_URL, headers={"User-Agent": "t3code-android-builder/1.0"})
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            _TERMUX_INDEX_CACHE = resp.read().decode("utf-8", errors="replace")
+    cur = {}
+    for line in _TERMUX_INDEX_CACHE.splitlines() + [""]:
+        if not line.strip():
+            if cur.get("Package") == pkg and cur.get("Filename") and cur.get("SHA256"):
+                ver = cur.get("Version", "latest")
+                url = f"{TERMUX_REPO}/{cur['Filename'].lstrip('/')}"
+                sha = cur["SHA256"].strip()
+                return ver, url, sha
+            cur = {}
+        elif ":" in line and not line.startswith((" ", "\t")):
+            k, v = line.split(":", 1)
+            cur[k.strip()] = v.strip()
+    raise RuntimeError(f"Package {pkg!r} not found in Termux Packages index")
+
+
+def _download_termux_deb(pkg: str, ver: str, url: str, sha: str):
+    try:
+        return ver, _download(url, CACHE_DIR / "termux" / f"{pkg}_{ver}_aarch64.deb", sha)
+    except RuntimeError as e:
+        print(f"[!] Pinned Termux deb for {pkg} ({ver}) unavailable ({e}); resolving latest from index...")
+        new_ver, new_url, new_sha = _lookup_termux_deb(pkg)
+        print(f"[*] Resolved {pkg} -> v{new_ver} ({new_url})")
+        return new_ver, _download(new_url, CACHE_DIR / "termux" / f"{pkg}_{new_ver}_aarch64.deb", new_sha)
 
 
 def _extract_deb_data(deb_path: Path, dest_dir: Path):
@@ -264,8 +301,12 @@ def build_rootfs(out_dir: Path) -> dict:
     t3_tgz = _resolve_t3_tarball()
     custom_client_tgz = _resolve_t3_client_tarball()
     deb_paths = {}
+    resolved_proot_version = TERMUX_DEBS["proot"][0]
     for pkg, (ver, url, sha) in TERMUX_DEBS.items():
-        deb_paths[pkg] = _download(url, CACHE_DIR / "termux" / f"{pkg}_{ver}_aarch64.deb", sha)
+        actual_ver, dp = _download_termux_deb(pkg, ver, url, sha)
+        deb_paths[pkg] = dp
+        if pkg == "proot":
+            resolved_proot_version = actual_ver
 
     # 2. Extract Termux PRoot stack into jniLibs/arm64-v8a/
     with tempfile.TemporaryDirectory(prefix="proot-debs-") as debx:
@@ -275,14 +316,21 @@ def build_rootfs(out_dir: Path) -> dict:
         tprefix = debx_path / "data/data/com.termux/files/usr"
         shutil.copyfile(tprefix / "bin/proot", jni_arm64 / "libproot.so")
         shutil.copyfile(tprefix / "libexec/proot/loader", jni_arm64 / "libproot-loader.so")
-        shutil.copyfile(tprefix / "lib/libtalloc.so.2.6.0", jni_arm64 / "libtalloc.so")
+        talloc_candidates = sorted(
+            p for p in (tprefix / "lib").glob("libtalloc.so.2*") if p.is_file() and not p.is_symlink()
+        )
+        if not talloc_candidates:
+            talloc_candidates = sorted((tprefix / "lib").glob("libtalloc.so*"))
+        if not talloc_candidates:
+            raise RuntimeError("Could not find libtalloc.so* inside extracted libtalloc deb")
+        shutil.copyfile(talloc_candidates[-1].resolve(), jni_arm64 / "libtalloc.so")
         shutil.copyfile(tprefix / "lib/libandroid-shmem.so", jni_arm64 / "libandroid-shmem.so")
 
     _patch_elf_string(jni_arm64 / "libproot.so", b"libtalloc.so.2", b"libtalloc.so")
     _patch_elf_string(jni_arm64 / "libtalloc.so", b"libtalloc.so.2", b"libtalloc.so")
     for so in jni_arm64.glob("lib*.so"):
         os.chmod(so, 0o755)
-    print("[OK] Prepared Phase 1 PRoot jniLibs (libproot.so, libproot-loader.so, libtalloc.so, libandroid-shmem.so)")
+    print(f"[OK] Prepared Phase 1 PRoot jniLibs (proot={resolved_proot_version})")
 
     # 3. Phase 2: Attempt to build libtawcroot.so if an ARM64 C compiler is available
     sys.path.insert(0, str(HERE))
@@ -316,7 +364,6 @@ def build_rootfs(out_dir: Path) -> dict:
                     continue
                 if member.isfile():
                     raw = ub_tar.extractfile(member).read()
-                    # Cache smaller files in case later hard links reference them
                     if len(raw) <= 8 * 1024 * 1024:
                         file_bytes_cache[rel] = raw
                     ti = tarfile.TarInfo(name=rel)
@@ -472,7 +519,7 @@ def build_rootfs(out_dir: Path) -> dict:
         "archive": archive_path.name,
         "archiveSha256": archive_sha,
         "archiveBytes": archive_bytes,
-        "prootVersion": TERMUX_DEBS["proot"][0],
+        "prootVersion": resolved_proot_version,
         "tawcrootBundled": tawcroot_built,
         "customClient": custom_client_tgz is not None,
     }
