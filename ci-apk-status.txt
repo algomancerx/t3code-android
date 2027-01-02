@@ -1,0 +1,6 @@
+status=success
+commit=f8d52faa6cd518b488f7104056d91cbfa4a1d801
+release=success
+tag=v0.1.17-mobile-react
+size=265M
+sha256=153c9cee763ad738abce29f78099512560c69f50d9c38436f5bb15059721ff93  t3code.apk
